@@ -1,0 +1,50 @@
+@import "tailwindcss" source(none);
+@source "../components";
+@source "../entrypoints";
+
+@theme static {
+  --color-canvas: #0b0b0b;
+  --color-surface: #141414;
+  --color-raised: #202020;
+  --color-line: #303030;
+  --color-muted: #aaaaaa;
+  --color-foreground: #f2f2f2;
+  --color-terminal: #090909;
+  --color-selection: #424242;
+}
+
+@layer base {
+  html {
+    @apply scheme-dark;
+  }
+
+  body {
+    @apply bg-canvas text-foreground antialiased;
+  }
+
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-foreground;
+  }
+}
+
+@layer components {
+  .page-title {
+    @apply text-4xl leading-none font-semibold tracking-[-0.05em] sm:text-6xl;
+  }
+
+  .button {
+    @apply inline-flex min-h-10 cursor-pointer items-center justify-center rounded-md border border-line bg-surface px-3.5 text-sm font-medium hover:border-muted hover:bg-raised disabled:cursor-default disabled:opacity-50;
+  }
+
+  .button-primary {
+    @apply border-foreground bg-foreground text-canvas hover:border-white hover:bg-white;
+  }
+
+  .button-compact {
+    @apply min-h-8 px-2.5 text-xs;
+  }
+
+  .text-link {
+    @apply rounded-sm text-foreground underline decoration-muted underline-offset-4 hover:decoration-foreground;
+  }
+}

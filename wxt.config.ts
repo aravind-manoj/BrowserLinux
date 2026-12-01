@@ -1,6 +1,30 @@
+import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'wxt';
+import { prepareDebianImage } from './build/debian-image';
+import { prepareUnkernelAssets } from './build/unkernel-assets';
 
-// See https://wxt.dev/api/reference/wxt/interfaces/inlineconfig.html
 export default defineConfig({
   modules: ['@wxt-dev/module-react'],
+  vite: () => ({ plugins: [tailwindcss()] }),
+  manifestVersion: 3,
+  manifest: {
+    name: 'BrowserLinux',
+    description: 'A local Debian terminal in your browser side panel.',
+    minimum_chrome_version: '137',
+    action: { default_title: 'BrowserLinux' },
+    permissions: ['storage', 'unlimitedStorage'],
+    host_permissions: ['https://controlplane.tailscale.com/*'],
+    content_security_policy: {
+      extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self';",
+    },
+  },
+  hooks: {
+    'prepare:publicPaths': (_wxt, paths) => {
+      paths.push('/linux/debian.erofs', '/linux/unkernel/web.mjs');
+    },
+    'build:publicAssets': async (_wxt, files) => {
+      const [image, assets] = await Promise.all([prepareDebianImage(), prepareUnkernelAssets()]);
+      files.push({ absoluteSrc: image, relativeDest: 'linux/debian.erofs' }, ...assets);
+    },
+  },
 });

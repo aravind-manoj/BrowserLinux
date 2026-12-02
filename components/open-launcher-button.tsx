@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { browser } from 'wxt/browser';
 
-export function OpenTerminalButton({ className = '' }: { className?: string }) {
+export function OpenLauncherButton({ className = '' }: { className?: string }) {
   const [windowId, setWindowId] = useState<number>();
   const [error, setError] = useState(false);
 
@@ -27,11 +27,11 @@ export function OpenTerminalButton({ className = '' }: { className?: string }) {
         disabled={windowId === undefined}
         className={`button ${className}`}
       >
-        Open terminal
+        Open launcher
       </button>
       {error && (
         <p className="basis-full text-sm text-foreground" role="alert">
-          Open the terminal from the BrowserLinux toolbar button.
+          Open the launcher from the BrowserLinux toolbar button.
         </p>
       )}
     </>

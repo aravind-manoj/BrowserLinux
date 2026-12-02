@@ -2,7 +2,7 @@
   "name": "browserlinux",
   "version": "0.0.0",
   "private": true,
-  "description": "A local Debian terminal in your browser side panel.",
+  "description": "A local Debian workspace with an app launcher in the browser side panel.",
   "type": "module",
   "scripts": {
     "dev": "wxt",
@@ -16,7 +16,8 @@
     "@xterm/xterm": "6.0.0",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
-    "unkernel": "0.3.0-261130-3ef745b"
+    "unkernel": "0.3.0-261130-3ef745b",
+    "wland": "0.1.0-261125-0023837"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",

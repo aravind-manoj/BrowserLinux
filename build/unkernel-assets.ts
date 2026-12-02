@@ -1,9 +1,12 @@
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
+import { brotliDecompressSync } from 'node:zlib';
+import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
 const packageDirectory = dirname(require.resolve('unkernel/package.json'));
+const wlandDirectory = dirname(require.resolve('wland/package.json'));
 
 export async function prepareUnkernelAssets() {
   const prefix = 'linux/unkernel/';
@@ -26,15 +29,44 @@ export async function prepareUnkernelAssets() {
     });
   }
 
-  const web = externalizeWorkers(await readFile(join(dist, 'web.mjs'), 'utf8'));
+  const worklets: { relativeDest: string; contents: string }[] = [];
+  const source = await readFile(join(dist, 'web.mjs'), 'utf8');
+  const audioStart = 'function mayStart() {';
+  if (!source.includes(audioStart)) throw new Error('The pinned unkernel SDK has a different audio startup check.');
+  const web = externalizeWorkers(source)
+    // Chrome permits playback in the offscreen extension document, which cannot receive gestures.
+    .replace(audioStart, `${audioStart}\n\tif (location.protocol === 'chrome-extension:' && location.pathname === '/vm-host.html') return true;`)
+    .replace(/const (AUDIO_WORKLET|CAPTURE_WORKLET) = `\n([\s\S]*?)\n`;/g, (_match, name: string, contents: string) => {
+      const file = name === 'AUDIO_WORKLET' ? 'playback-worklet.mjs' : 'capture-worklet.mjs';
+      const script = contents.replace(/\$\{([A-Z_]+)\}/g, (_reference, constant: string) => {
+        const value = source.match(new RegExp(`^const ${constant} = ([0-9.]+);$`, 'm'))?.[1];
+        if (!value) throw new Error(`The unkernel audio worklet constant ${constant} is missing.`);
+        return value;
+      });
+      worklets.push({ relativeDest: prefix + file, contents: script });
+      return `const ${name} = new URL('./${file}', import.meta.url).href;`;
+    })
+    .replace(/URL\.createObjectURL\(new Blob\(\[(AUDIO_WORKLET|CAPTURE_WORKLET)\], \{ type: "text\/javascript" \}\)\)/g, '$1');
   if (!workers.has('worker-web.mjs')) {
     throw new Error('The pinned unkernel SDK does not contain the expected browser worker.');
   }
+  if (worklets.length !== 2) throw new Error('The pinned unkernel SDK does not contain both audio worklets.');
+  const relayPath = new URL('../.cache/browserlinux/wlandr-arm64', import.meta.url);
+  await mkdir(new URL('.', relayPath), { recursive: true });
+  const relay = await readFile(join(wlandDirectory, 'dist/wlandr-linux-arm64.br'));
+  await writeFile(relayPath, brotliDecompressSync(relay));
 
   return [
+    { absoluteSrc: fileURLToPath(relayPath), relativeDest: 'linux/wland/wlandr-arm64' },
+    { absoluteSrc: join(wlandDirectory, 'LICENSE'), relativeDest: 'linux/wland/LICENSE' },
     { relativeDest: `${prefix}web.mjs`, contents: web },
+    ...worklets,
     ...Array.from(workers, ([file, contents]) => ({ relativeDest: prefix + file, contents })),
-    ...['unkernel.wasm', '_chunks/core.mjs', '_chunks/client.mjs'].map((file) => ({
+    ...[
+      'unkernel.wasm', 'virgl.mjs', 'virgl.wasm', 'kwvk-naga.wasm',
+      '_chunks/core.mjs', '_chunks/client.mjs', '_chunks/vk-host.mjs',
+      '_chunks/vk-shader.mjs', '_chunks/rolldown-runtime.mjs',
+    ].map((file) => ({
       absoluteSrc: join(dist, file),
       relativeDest: prefix + file,
     })),

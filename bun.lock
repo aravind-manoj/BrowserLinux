@@ -10,6 +10,7 @@
         "react": "^19.2.4",
         "react-dom": "^19.2.4",
         "unkernel": "0.3.0-261130-3ef745b",
+        "wland": "0.1.0-261125-0023837",
       },
       "devDependencies": {
         "@tailwindcss/vite": "^4.3.5",
@@ -841,6 +842,8 @@
     "widest-line": ["widest-line@5.0.0", "", { "dependencies": { "string-width": "^7.0.0" } }, "sha512-c9bZp7b5YtRj2wOe6dlj32MK+Bx/M/d+9VB2SHM1OtsUHR0aV0tdP6DWh/iMt0kWi1t5g1Iudu6hQRNd1A4PVA=="],
 
     "winreg": ["winreg@0.0.12", "", {}, "sha512-typ/+JRmi7RqP1NanzFULK36vczznSNN8kWVA9vIqXyv8GhghUlwhGp1Xj3Nms1FsPcNnsQrJOR10N58/nQ9hQ=="],
+
+    "wland": ["wland@0.1.0-261125-0023837", "", { "bin": { "wland": "dist/cli.mjs" } }, "sha512-MYZxL0g8ZYkraRWNCbZjHB7cNLtCgJ6EEqQsVUuX8Sp1K2k3ymmgugd/JmF5ghv6bgLGENXUGdbhElQ4UBc2sg=="],
 
     "word-wrap": ["word-wrap@1.2.5", "", {}, "sha512-BN22B5eaMMI9UMtjrGd5g5eCYPpCPDUy0FJXbYsaT5zYxjFOckS53SQDE3pWkVoWpHXVb3BrYcEN4Twa55B5cA=="],
 

@@ -3,48 +3,168 @@
 @source "../entrypoints";
 
 @theme static {
-  --color-canvas: #0b0b0b;
-  --color-surface: #141414;
+  --color-canvas: #0d0d0d;
+  --color-surface: #151515;
   --color-raised: #202020;
   --color-line: #303030;
-  --color-muted: #aaaaaa;
-  --color-foreground: #f2f2f2;
+  --color-muted: #a9a9a9;
+  --color-foreground: #f3f3f3;
   --color-terminal: #090909;
-  --color-selection: #424242;
 }
 
 @layer base {
-  html {
-    @apply scheme-dark;
+  html { color-scheme: dark; }
+
+  html[data-theme="light"] {
+    color-scheme: light;
+    --color-canvas: #f5f5f5;
+    --color-surface: #fff;
+    --color-raised: #ebebeb;
+    --color-line: #d4d4d4;
+    --color-muted: #575757;
+    --color-foreground: #181818;
+    --color-terminal: #fff;
   }
 
-  body {
-    @apply bg-canvas text-foreground antialiased;
+  @media (prefers-color-scheme: light) {
+    html[data-theme="system"] {
+      color-scheme: light;
+      --color-canvas: #f5f5f5;
+      --color-surface: #fff;
+      --color-raised: #ebebeb;
+      --color-line: #d4d4d4;
+      --color-muted: #575757;
+      --color-foreground: #181818;
+      --color-terminal: #fff;
+    }
   }
 
-  :focus-visible {
-    @apply outline-2 outline-offset-2 outline-foreground;
-  }
+  body { @apply bg-canvas text-foreground antialiased; }
+  :focus-visible { @apply outline-2 outline-offset-2 outline-foreground; }
 }
 
 @layer components {
-  .page-title {
-    @apply text-4xl leading-none font-semibold tracking-[-0.05em] sm:text-6xl;
-  }
-
   .button {
-    @apply inline-flex min-h-10 cursor-pointer items-center justify-center rounded-md border border-line bg-surface px-3.5 text-sm font-medium hover:border-muted hover:bg-raised disabled:cursor-default disabled:opacity-50;
+    @apply inline-flex min-h-10 cursor-pointer items-center justify-center rounded-lg border border-line bg-surface px-3.5 text-sm font-medium transition-colors hover:border-muted hover:bg-raised disabled:cursor-default disabled:opacity-45;
   }
 
   .button-primary {
-    @apply border-foreground bg-foreground text-canvas hover:border-white hover:bg-white;
+    @apply border-foreground bg-foreground text-canvas hover:bg-foreground/85;
   }
 
   .button-compact {
-    @apply min-h-8 px-2.5 text-xs;
+    @apply min-h-8 rounded-md px-2.5 text-xs;
   }
 
   .text-link {
     @apply rounded-sm text-foreground underline decoration-muted underline-offset-4 hover:decoration-foreground;
+  }
+
+  .vm-switch {
+    @apply relative h-5 w-9 shrink-0 cursor-pointer appearance-none rounded-full border border-line bg-raised align-middle transition-colors checked:border-foreground checked:bg-foreground disabled:cursor-default disabled:opacity-45;
+  }
+
+  .vm-switch::after {
+    @apply absolute top-0.5 left-0.5 size-3.5 rounded-full bg-muted transition-transform content-[''];
+  }
+
+  .vm-switch:checked::after {
+    @apply translate-x-4 bg-canvas;
+  }
+
+  .settings-rail {
+    @apply border-b border-line md:sticky md:top-0 md:flex md:h-dvh md:flex-col md:border-r md:border-b-0;
+  }
+
+  .settings-layout { @apply md:grid md:grid-cols-[15.5rem_minmax(0,1fr)] lg:grid-cols-[17.5rem_minmax(0,1fr)]; }
+  .settings-actions { box-shadow: 0 -10px 18px -14px #0004; }
+
+  .settings-nav-item {
+    @apply flex min-h-8 w-full cursor-pointer items-center gap-2.5 rounded-lg border border-transparent px-3 text-left text-sm text-muted transition-colors hover:bg-raised hover:text-foreground;
+  }
+
+  .settings-nav-item[aria-current="page"] {
+    @apply border-line bg-raised font-medium text-foreground;
+  }
+
+  .settings-marker {
+    @apply relative inline-block size-3.5 shrink-0 rounded-[3px] border border-current opacity-75;
+  }
+
+  .settings-marker::after {
+    @apply absolute inset-0.5 rounded-[1px] border border-current content-[''];
+  }
+
+  .settings-marker:is([data-icon="memory"], [data-icon="usb"], [data-icon="serial"]) { @apply h-2.5; }
+  .settings-marker:is([data-icon="network"], [data-icon="bluetooth"], [data-icon="about"], [data-icon="session"]) { @apply rounded-full; }
+  .settings-marker:is([data-icon="display"], [data-icon="keyboard"], [data-icon="storage"])::after { @apply inset-x-0 inset-y-auto bottom-0.5 h-0 border-b-0; }
+  .settings-marker[data-icon="sound"] { @apply skew-x-6 border-y-transparent; }
+
+  .setup-layout {
+    @apply md:grid md:grid-cols-[minmax(16rem,33vw)_minmax(0,1fr)];
+  }
+
+  .setup-aside {
+    @apply border-b px-5 py-6 md:sticky md:top-0 md:h-dvh md:overflow-y-auto md:border-r md:border-b-0 md:px-7 md:py-9 lg:px-10;
+  }
+
+  .vm-blueprint { @apply bg-canvas; }
+  .blueprint-grid {
+    background-image: radial-gradient(circle at center, color-mix(in srgb, var(--color-foreground) 10%, transparent), transparent 66%),
+      linear-gradient(to right, var(--color-line) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--color-line) 1px, transparent 1px);
+    background-size: auto, 16px 16px, 16px 16px;
+    background-position: center;
+  }
+
+  .vm-icon {
+    @apply relative grid place-items-center rounded-[25%] border border-muted bg-raised;
+    box-shadow: inset 0 0 0 3px var(--color-surface);
+  }
+
+  .vm-icon::before {
+    @apply absolute inset-[24%] rounded-[18%] border border-muted content-[''];
+  }
+
+  .vm-icon span {
+    @apply absolute h-[1px] w-[22%] bg-foreground;
+    box-shadow: 0 -3px var(--color-muted), 0 3px var(--color-muted);
+  }
+
+  .vm-icon-large {
+    box-shadow: inset 0 0 0 6px var(--color-surface), 0 0 0 6px var(--color-canvas);
+  }
+
+  .vm-icon-large span { box-shadow: 0 -6px var(--color-muted), 0 6px var(--color-muted); }
+
+  .setup-steps { @apply flex flex-wrap gap-y-1.5 md:grid; }
+
+  .setup-step {
+    @apply flex w-full cursor-pointer items-center gap-2 rounded-lg border border-transparent px-2.5 py-1.5 text-left text-sm text-muted hover:bg-raised disabled:cursor-default md:gap-3 md:py-2;
+  }
+
+  .setup-step[aria-current="step"] {
+    @apply border-line bg-raised font-medium text-foreground;
+  }
+
+  .setup-step-number {
+    @apply grid size-6 shrink-0 place-items-center rounded-md border border-line bg-canvas font-mono text-xs;
+  }
+
+  .setup-step[aria-current="step"] .setup-step-number {
+    @apply border-foreground bg-foreground text-canvas;
+  }
+
+  .app-wallpaper {
+    @apply pointer-events-none absolute inset-0 -z-10 bg-cover bg-center;
+  }
+
+  .app-wallpaper[data-wallpaper="grid"] {
+    background-image: linear-gradient(to right, #8882 1px, transparent 1px), linear-gradient(to bottom, #8882 1px, transparent 1px);
+    background-size: 24px 24px;
+  }
+
+  .app-wallpaper[data-wallpaper="bands"] {
+    background-image: repeating-linear-gradient(135deg, transparent 0 68px, #8882 70px 96px, transparent 98px 126px);
   }
 }

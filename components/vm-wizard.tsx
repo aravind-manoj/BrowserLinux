@@ -8,6 +8,7 @@ import { BrandLogo } from './brand-logo';
 import { Alert, AlertDescription } from './ui/alert';
 import { Button } from './ui/button';
 import { Card } from './ui/card';
+import { FlickeringGrid } from './ui/flickering-grid';
 import { Input } from './ui/input';
 import { SettingRow, SettingsGroup, SettingsMenuButton } from './settings-controls';
 import { VmSettingsFields, type SettingsSection } from './vm-settings-fields';
@@ -78,7 +79,8 @@ export function VmWizard({ initialName }: { initialName: string }) {
         <div className="mx-auto max-w-96">
           <h1 className="text-3xl font-semibold tracking-tight">{created ? 'Virtual machine created' : 'New virtual machine'}</h1>
           <Card className="mt-5 gap-0 overflow-hidden bg-surface py-0 shadow-none">
-            <div className="blueprint-grid flex min-h-31 items-center justify-center border-b border-border">
+            <div className="relative isolate flex min-h-31 items-center justify-center overflow-hidden border-b border-border">
+              <FlickeringGrid className="-z-10 text-foreground" />
               <BrandLogo className="size-18 rounded-2xl border border-primary/35" />
             </div>
             <dl className="grid gap-2 px-4 py-4">

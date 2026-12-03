@@ -93,13 +93,5 @@
     @apply border-b bg-surface px-5 py-6 md:sticky md:top-0 md:h-dvh md:overflow-y-auto md:border-r md:border-b-0 md:px-7 md:py-9 lg:px-10;
   }
 
-  .blueprint-grid {
-    --grid-line: color-mix(in srgb, var(--primary) 18%, transparent);
-    background-image: linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
-      linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
-    background-size: 16px 16px;
-    background-position: center;
-  }
-
   .setup-steps { @apply grid gap-1; }
 }

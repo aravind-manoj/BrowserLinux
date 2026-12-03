@@ -6,6 +6,7 @@ import { BrandLogo } from '@/components/brand-logo';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { FlickeringGrid } from '@/components/ui/flickering-grid';
 import { Input } from '@/components/ui/input';
 import { VmStatus } from '@/components/vm-status';
 import { useExtensionTheme, useGlobalPreferences, useVmCatalog, useVmShortcuts } from '@/lib/use-settings';
@@ -58,8 +59,9 @@ function SidePanel() {
 
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4">
         <div className="mx-auto max-w-xl">
-          <Button type="button" className="group grid h-auto min-h-21 w-full grid-cols-[auto_minmax(0,1fr)_auto] gap-3 rounded-xl px-3.5 py-3.5 text-left"
+          <Button type="button" className="group relative isolate grid h-auto min-h-21 w-full grid-cols-[auto_minmax(0,1fr)_auto] gap-3 overflow-hidden rounded-xl px-3.5 py-3.5 text-left"
             onClick={() => void browser.tabs.create({ url: browser.runtime.getURL('/machine.html') }).catch(report)}>
+            <FlickeringGrid className="-z-10 text-primary-foreground" maxOpacity={0.24} />
             <span className="grid size-11 shrink-0 place-items-center rounded-lg bg-primary-foreground/10">
               <Plus className="size-5" aria-hidden="true" />
             </span>

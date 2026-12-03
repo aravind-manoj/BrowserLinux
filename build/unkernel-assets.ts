@@ -1,12 +1,9 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
-import { brotliDecompressSync } from 'node:zlib';
-import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
 const packageDirectory = dirname(require.resolve('unkernel/package.json'));
-const wlandDirectory = dirname(require.resolve('wland/package.json'));
 
 export async function prepareUnkernelAssets() {
   const prefix = 'linux/unkernel/';
@@ -51,14 +48,7 @@ export async function prepareUnkernelAssets() {
     throw new Error('The pinned unkernel SDK does not contain the expected browser worker.');
   }
   if (worklets.length !== 2) throw new Error('The pinned unkernel SDK does not contain both audio worklets.');
-  const relayPath = new URL('../.cache/browserlinux/wlandr-arm64', import.meta.url);
-  await mkdir(new URL('.', relayPath), { recursive: true });
-  const relay = await readFile(join(wlandDirectory, 'dist/wlandr-linux-arm64.br'));
-  await writeFile(relayPath, brotliDecompressSync(relay));
-
   return [
-    { absoluteSrc: fileURLToPath(relayPath), relativeDest: 'linux/wland/wlandr-arm64' },
-    { absoluteSrc: join(wlandDirectory, 'LICENSE'), relativeDest: 'linux/wland/LICENSE' },
     { relativeDest: `${prefix}web.mjs`, contents: web },
     ...worklets,
     ...Array.from(workers, ([file, contents]) => ({ relativeDest: prefix + file, contents })),

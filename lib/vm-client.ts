@@ -1,21 +1,23 @@
 import { browser } from 'wxt/browser';
-import { vmPortPrefix, type ViewEvent, type ViewRequest, type VmCommand, type VmCommandResult } from './vm-protocol';
+import { vmPortPrefix, type ViewEvent, type ViewInput, type ViewRequest, type VmCommand, type VmCommandResult } from './vm-protocol';
 
 export interface VmConnection {
-  send(request: ViewRequest): void;
+  send(request: ViewInput): void;
   request<Command extends VmCommand>(command: Command): Promise<VmCommandResult<Command>>;
   close(): void;
 }
 
-export async function connectToVm(receive: (message: ViewEvent) => void, disconnect: () => void): Promise<VmConnection> {
+export async function connectToVm(target: string, receive: (message: ViewEvent) => void, disconnect: () => void): Promise<VmConnection> {
   const response = await browser.runtime.sendMessage({ type: 'ensure-vm-host' }) as { error?: string } | undefined;
   if (response?.error) throw new Error(response.error);
 
-  const name = vmPortPrefix + crypto.randomUUID();
+  const name = `${vmPortPrefix}${target}:${crypto.randomUUID()}`;
   const channel = new BroadcastChannel(name);
   const port = browser.runtime.connect({ name });
-  const pending = new Map<string, (event?: Extract<ViewEvent, { type: 'vm-result' }>) => void>();
+  const pending = new Map<number, (event?: Extract<ViewEvent, { type: 'vm-result' }>) => void>();
   let closed = false;
+  // Each view already has its own channel, so request IDs only need to be unique within it.
+  let nextRequestId = 0;
 
   function closeChannel() {
     if (closed) return;
@@ -40,11 +42,13 @@ export async function connectToVm(receive: (message: ViewEvent) => void, disconn
     request<Command extends VmCommand>(command: Command) {
       if (closed) return Promise.reject(new Error('The VM connection closed.'));
       return new Promise<VmCommandResult<Command>>((resolve, reject) => {
-        const id = crypto.randomUUID();
-        const timeout = setTimeout(() => {
+        const id = ++nextRequestId;
+        const timeout = setTimeout(() => rejectRequest(new Error('The VM did not respond in time.')), 120_000);
+        function rejectRequest(error: unknown) {
+          clearTimeout(timeout);
           pending.delete(id);
-          reject(new Error('The VM did not respond in time.'));
-        }, 120_000);
+          reject(error);
+        }
         pending.set(id, (event) => {
           clearTimeout(timeout);
           pending.delete(id);
@@ -52,7 +56,11 @@ export async function connectToVm(receive: (message: ViewEvent) => void, disconn
           else if (event.error) reject(new Error(event.error));
           else resolve(event.result as VmCommandResult<Command>);
         });
-        channel.postMessage({ type: 'vm-request', id, command } satisfies ViewRequest);
+        try {
+          channel.postMessage({ type: 'vm-request', id, command } satisfies ViewRequest);
+        } catch (error) {
+          rejectRequest(error);
+        }
       });
     },
     close() {

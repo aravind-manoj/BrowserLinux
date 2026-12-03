@@ -1,0 +1,34 @@
+import type { VmAllocation } from '@/lib/debian-kernel';
+import type { GlobalSettings } from '@/lib/global-settings';
+
+export class VmResources {
+  #active = new Map<string, VmAllocation>();
+
+  reserve(vmId: string, allocation: VmAllocation, limits: GlobalSettings['resources'], recommendedMemoryMiB: number) {
+    if (this.#active.size >= limits.maxRunning) {
+      throw new Error(`The limit of ${limits.maxRunning} active VMs has been reached. Stop or suspend a VM, or raise the limit in Extension settings.`);
+    }
+    let cpus = allocation.cpus;
+    let memoryMiB = allocation.memoryMiB;
+    for (const other of this.#active.values()) {
+      cpus += other.cpus;
+      memoryMiB += other.memoryMiB;
+    }
+    const sharingHost = this.#active.size > 0;
+    const cpuLimit = limits.maxCpus || (sharingHost ? navigator.hardwareConcurrency : Infinity);
+    const memoryLimit = limits.maxMemoryMiB || (sharingHost ? 2 * recommendedMemoryMiB : Infinity);
+    if (cpus > cpuLimit || memoryMiB > memoryLimit) {
+      const wanted = cpus > cpuLimit ? `${cpus} of ${cpuLimit} allowed vCPUs` : `${Math.ceil(memoryMiB)} of ${memoryLimit} allowed MiB of guest RAM`;
+      throw new Error(`Starting this VM needs ${wanted}. Adjust its allocation or change the resource budget in Extension settings.`);
+    }
+    this.#active.set(vmId, allocation);
+  }
+
+  allocated(vmId: string, allocation: VmAllocation) {
+    this.#active.set(vmId, allocation);
+  }
+
+  release(vmId: string) {
+    this.#active.delete(vmId);
+  }
+}

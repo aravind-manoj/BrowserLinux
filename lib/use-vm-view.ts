@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { connectToVm, type VmConnection } from './vm-client';
-import type { ViewEvent } from './vm-protocol';
+import { errorMessage, type ViewEvent } from './vm-protocol';
 
-export function useVmView(receive: (event: ViewEvent) => void) {
+export function useVmView(target: string, receive: (event: ViewEvent) => void) {
   const handler = useRef(receive);
   handler.current = receive;
   const [connection, setConnection] = useState<VmConnection>();
@@ -11,24 +11,26 @@ export function useVmView(receive: (event: ViewEvent) => void) {
   useEffect(() => {
     let active = true;
     let client: VmConnection | undefined;
-    void connectToVm((event) => {
+    setError('');
+    setConnection(undefined);
+    void connectToVm(target, (event) => {
       if (active) handler.current(event);
     }, () => {
       if (!active) return;
       setConnection(undefined);
-      setError('The background Debian connection closed. Reload this page to reconnect.');
+      setError('The background VM connection closed. Reload this page to reconnect.');
     }).then((opened) => {
       client = opened;
       if (active) setConnection(opened);
       else opened.close();
     }).catch((failure: unknown) => {
-      if (active) setError(failure instanceof Error ? failure.message : String(failure));
+      if (active) setError(errorMessage(failure));
     });
     return () => {
       active = false;
       client?.close();
     };
-  }, []);
+  }, [target]);
 
   return { connection, error };
 }

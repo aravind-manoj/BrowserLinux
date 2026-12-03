@@ -1,10 +1,37 @@
 import type { TailscaleControlState } from 'unkernel/web';
-import { loadTailscaleIdentity, saveTailscaleIdentity } from '@/lib/debian-kernel';
-import { legacyNetworkSettingsKey, loadVmConfiguration, mergeVmSettings, saveVmSettings, setupPendingKey, vmSettingsKey, type VmSettings } from '@/lib/vm-settings';
+import { extensionIcons, type ColorScheme } from '@/lib/extension-icons';
+import { mergeGlobalSettings, type StoredGlobalSettings } from '@/lib/global-settings';
+import {
+  forgetVm, globalSettingsKey, loadGlobalSettings, loadVm, loadVmCatalog, loadVmIdentity, markVmForDeletion, saveVmIdentity,
+  vmCatalogKey, type VmCatalog,
+} from '@/lib/vm-catalog';
+import { isVmId } from '@/lib/vm-id';
+import { errorMessage } from '@/lib/vm-protocol';
+import { vmPageUrl } from '@/lib/vm-route';
+import { requiresVmRestart } from '@/lib/vm-settings';
+
+async function bootSettings(vmId: string) {
+  const vm = await loadVm(vmId);
+  if (vm.deleting) throw new Error('This VM is waiting to be deleted.');
+  const [identity, global] = await Promise.all([loadVmIdentity(vmId), loadGlobalSettings()]);
+  return { settings: vm.settings, identity, global };
+}
 
 export default defineBackground(() => {
   const hostUrl = browser.runtime.getURL('/vm-host.html');
   let creatingHost: Promise<void> | undefined;
+  let systemScheme: ColorScheme | undefined;
+  let iconUpdate = Promise.resolve();
+
+  function syncActionIcon() {
+    iconUpdate = iconUpdate.then(async () => {
+      const stored = (await browser.storage.local.get(globalSettingsKey))[globalSettingsKey] as StoredGlobalSettings | undefined;
+      const { theme } = mergeGlobalSettings(stored).appearance;
+      const scheme = theme === 'system' ? systemScheme : theme;
+      if (scheme) await browser.action.setIcon({ path: extensionIcons(scheme) });
+    }).catch(console.error);
+    return iconUpdate;
+  }
 
   function ensureHost() {
     creatingHost ??= (async () => {
@@ -16,7 +43,7 @@ export default defineBackground(() => {
         await browser.offscreen.createDocument({
           url: 'vm-host.html',
           reasons: ['WORKERS', 'BLOBS', 'USER_MEDIA', 'AUDIO_PLAYBACK'],
-          justification: 'Host the local Debian VM, its bundled disk, guest sound, and user-approved camera and microphone devices.',
+          justification: 'Host local Debian VM workers, their bundled disk, guest sound, and user-approved camera and microphone devices.',
         });
       }
     })().finally(() => { creatingHost = undefined; });
@@ -27,51 +54,56 @@ export default defineBackground(() => {
     let operation: Promise<unknown>;
     if (message?.type === 'ensure-vm-host') {
       operation = ensureHost();
-    } else if (sender.url === hostUrl && message?.type === 'vm-boot-settings') {
-      operation = Promise.all([loadVmConfiguration(), loadTailscaleIdentity()])
-        .then(([{ settings }, identity]) => ({ settings, identity }));
-    } else if (sender.url === hostUrl && message?.type === 'vm-save-identity') {
-      const identity = message.identity as TailscaleControlState;
-      operation = saveTailscaleIdentity(identity).then(async () => {
-        if (!identity.authorized || !message.authKey) return;
-        const { settings } = await loadVmConfiguration();
-        if (settings.network.authKey === message.authKey) {
-          await saveVmSettings({ ...settings, network: { ...settings.network, authKey: '' } });
-        }
-      });
-    } else if (sender.url === hostUrl && message?.type === 'vm-open-console') {
-      operation = browser.tabs.create({ url: browser.runtime.getURL('/console.html') });
-    } else {
-      return;
-    }
+    } else if (message?.type === 'system-theme' && sender.url?.startsWith(browser.runtime.getURL('/'))) {
+      if (message.scheme !== 'dark' && message.scheme !== 'light') return;
+      systemScheme = message.scheme;
+      operation = syncActionIcon();
+    } else if (sender.url === hostUrl && message?.type === 'vm-list-records') {
+      operation = loadVmCatalog().then(({ machines }) => ({ records: machines.map(({ id, deleting }) => ({ id, deleting })) }));
+    } else if (sender.url === hostUrl && isVmId(message?.vmId)) {
+      const { vmId } = message;
+      switch (message.type) {
+        case 'vm-boot-settings': operation = bootSettings(vmId); break;
+        case 'vm-save-identity': operation = saveVmIdentity(vmId, message.identity as TailscaleControlState, message.authKey); break;
+        case 'vm-open-console': operation = browser.tabs.create({ url: vmPageUrl('/console.html', vmId) }); break;
+        case 'vm-mark-deleting': operation = markVmForDeletion(vmId); break;
+        case 'vm-forget': operation = forgetVm(vmId); break;
+        default: return;
+      }
+    } else return;
     void operation.then(
       (result) => sendResponse(result ?? {}),
-      (error: unknown) => sendResponse({ error: error instanceof Error ? error.message : String(error) }),
+      (error: unknown) => sendResponse({ error: errorMessage(error) }),
     );
     return true;
   });
 
   browser.storage.onChanged.addListener((changes, area) => {
-    if (area === 'local' && [vmSettingsKey, legacyNetworkSettingsKey].some((key) => key in changes)) {
-      const previous = mergeVmSettings(changes[vmSettingsKey]?.oldValue as VmSettings | undefined);
-      void loadVmConfiguration().then(({ settings }) => {
-        const sections = ['cpu', 'memory', 'distro', 'storage', 'display', 'serial', 'bluetooth', 'usb'] as const;
-        const restart = sections.some((section) => JSON.stringify(previous[section]) !== JSON.stringify(settings[section]))
-          || (['playback', 'microphone', 'camera'] as const).some((device) => previous.sound[device] !== settings.sound[device])
-          || JSON.stringify({ ...previous.network, authKey: '' }) !== JSON.stringify({ ...settings.network, authKey: '' })
-          || (!!settings.network.authKey && settings.network.authKey !== previous.network.authKey);
-        return browser.runtime.sendMessage({ type: 'vm-settings-changed', settings: { sound: settings.sound, session: settings.session }, restart });
-      }).catch(() => {});
+    if (area !== 'local') return;
+    if (globalSettingsKey in changes) void syncActionIcon();
+    const change = changes[vmCatalogKey];
+    if (!change?.newValue) return;
+    const former = (change.oldValue as VmCatalog | undefined)?.machines ?? [];
+    const current = (change.newValue as VmCatalog).machines;
+    if (current.length !== former.length || current.some(({ id }, index) => id !== former[index]?.id)) {
+      const records = current.map(({ id, deleting }) => ({ id, deleting }));
+      void browser.runtime.sendMessage({ type: 'vm-catalog-changed', records }).catch(() => {});
+    }
+    const previousSettings = new Map(former.map(({ id, settings }) => [id, settings]));
+    for (const { id, settings } of current) {
+      const previous = previousSettings.get(id);
+      if (!previous || JSON.stringify(previous) === JSON.stringify(settings)) continue;
+      const restart = requiresVmRestart(previous, settings);
+      void browser.runtime.sendMessage({ type: 'vm-settings-changed', vmId: id, settings: { sound: settings.sound, session: settings.session }, restart }).catch(() => {});
     }
   });
 
   browser.runtime.onInstalled.addListener(({ reason }) => {
     if (reason === 'install') {
-      void browser.storage.local.set({ [setupPendingKey]: true })
-        .then(() => browser.tabs.create({ url: browser.runtime.getURL('/setup.html') }))
-        .catch(console.error);
+      void browser.tabs.create({ url: browser.runtime.getURL('/setup.html') }).catch(console.error);
     }
   });
 
   void browser.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(console.error);
+  void syncActionIcon();
 });

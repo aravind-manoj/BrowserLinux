@@ -5,3 +5,5 @@ export const bundledDebian = {
 } as const;
 
 export const bundledDebianStamp = 'browserlinux-debian sha256:' + bundledDebian.sha256;
+export const unkernelRepository = 'https://github.com/pithings/unkernel';
+export const bundledUnkernelRelease = `${unkernelRepository}/releases/tag/v${bundledDebian.release}`;

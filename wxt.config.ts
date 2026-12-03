@@ -2,6 +2,7 @@ import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'wxt';
 import { prepareDebianImage } from './build/debian-image';
 import { prepareUnkernelAssets } from './build/unkernel-assets';
+import { extensionIcons } from './lib/extension-icons';
 
 export default defineConfig({
   modules: ['@wxt-dev/module-react'],
@@ -9,9 +10,10 @@ export default defineConfig({
   manifestVersion: 3,
   manifest: {
     name: 'BrowserLinux',
-    description: 'A local Debian workspace with an app launcher in the browser side panel.',
+    description: 'A local Debian virtual machine manager for Chrome.',
     minimum_chrome_version: '137',
-    action: { default_title: 'BrowserLinux' },
+    icons: extensionIcons('dark'),
+    action: { default_title: 'BrowserLinux', default_icon: extensionIcons('dark') },
     permissions: ['offscreen', 'storage', 'unlimitedStorage'],
     host_permissions: ['https://controlplane.tailscale.com/*'],
     optional_host_permissions: ['https://*/*'],
@@ -23,7 +25,7 @@ export default defineConfig({
   },
   hooks: {
     'prepare:publicPaths': (_wxt, paths) => {
-      paths.push('/linux/debian.erofs', '/linux/unkernel/web.mjs', '/linux/wland/wlandr-arm64');
+      paths.push('/linux/debian.erofs', '/linux/unkernel/web.mjs');
     },
     'build:publicAssets': async (_wxt, files) => {
       const [image, assets] = await Promise.all([prepareDebianImage(), prepareUnkernelAssets()]);

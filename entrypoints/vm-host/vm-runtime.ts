@@ -1,0 +1,409 @@
+import type { TailscaleControlState, WorkerKernel } from 'unkernel/web';
+import { browser } from 'wxt/browser';
+import { startDebian } from '@/lib/debian-kernel';
+import { bluetoothChannelPrefix } from '@/lib/bluetooth-protocol';
+import type { GlobalSettings } from '@/lib/global-settings';
+import type { VmRecord } from '@/lib/vm-catalog';
+import { vmStorageName } from '@/lib/vm-id';
+import type { VmPage } from '@/lib/vm-route';
+import { mergeVmSettings, requiresVmRestart, type VmSettings } from '@/lib/vm-settings';
+import {
+  errorMessage, type DisplayInput, type ViewEvent, type ViewRequest,
+  type VmCommand, type VmCommandResult, type VmControlAction, type VmState,
+} from '@/lib/vm-protocol';
+import { activeDiskName, deleteDisk, diskStatus, exportDisk, importDisk, resetDisk, withStoppedDisk } from './data-disk';
+import { Peripherals } from './peripherals';
+import { clearSavedSession, hasSavedSession, loadSavedSession, storeSavedSession } from './saved-session';
+import { fetchGuestPage } from './guest-preview';
+import type { VmResources } from './resources';
+
+export interface View {
+  page: VmPage | '/sidepanel.html';
+  port?: number;
+  bluetoothChannel?: string;
+  consoleOpen?: boolean;
+  send(message: ViewEvent): void;
+}
+
+type RunningVm = Awaited<ReturnType<typeof startDebian>> & { settings: VmSettings; peripherals: Peripherals };
+
+export class VmRuntime {
+  #state: VmState = { phase: 'idle' };
+  #views = new Set<View>();
+  #running?: RunningVm;
+  #log = '';
+  #consoleLog = '';
+  #lifecycle?: Promise<void>;
+  #idleTimer?: ReturnType<typeof setTimeout>;
+  #idleSeconds = -1;
+  #autoResume = false;
+  #ready: Promise<void>;
+  #deletionPending: boolean;
+  #removing = false;
+  readonly id: string;
+
+  constructor(
+    machine: Pick<VmRecord, 'id' | 'deleting'>,
+    private resources: VmResources,
+    private onState: (state: VmState) => void,
+    private onRemoved: () => void,
+  ) {
+    this.id = machine.id;
+    this.#deletionPending = !!machine.deleting;
+    this.#ready = hasSavedSession(this.id).then((saved) => {
+      this.#update({ phase: saved ? 'suspended' : 'stopped' });
+    }).catch((error: unknown) => this.#update({ phase: 'failed', diskNotice: errorMessage(error) }));
+  }
+
+  get state() { return this.#state; }
+
+  connect(view: View) {
+    this.#views.add(view);
+    view.send({ type: 'vm-state', state: this.#state });
+    if (view.page === '/machine.html') return;
+    clearTimeout(this.#idleTimer);
+    if (view.page === '/sidepanel.html') return;
+    void this.#ready.then(() => {
+      if (!this.#views.has(view)) return;
+      if (this.#state.phase === 'suspended' && this.#autoResume) this.#start();
+    });
+  }
+
+  disconnect(view: View) {
+    this.#views.delete(view);
+    if (view.page === '/display.html') this.#running?.vm.evdev?.releaseAll();
+    if (view.bluetoothChannel) void this.#running?.peripherals.detachBluetoothBridge(view.bluetoothChannel).catch(() => {});
+    this.#scheduleIdleSuspend();
+  }
+
+  settingsChanged(settings: Pick<VmSettings, 'session' | 'sound'>, restart: boolean) {
+    this.#idleSeconds = settings.session.idleSeconds;
+    if (this.#running?.audio) this.#running.audio.muted = settings.sound.muted;
+    if (this.#state.phase === 'running' || this.#state.phase === 'starting') {
+      if (restart) this.#update({ settingsChanged: true });
+      this.#scheduleIdleSuspend();
+    }
+  }
+
+  async receive(view: View, request: ViewRequest): Promise<VmCommandResult> {
+    switch (request.type) {
+      case 'open-console':
+        if (view.page === '/console.html') {
+          view.consoleOpen = true;
+          view.send({ type: 'terminal-data', data: this.#consoleLog });
+        }
+        break;
+      case 'terminal-input':
+        if (view.page === '/console.html') this.#running?.vm.write(request.data);
+        break;
+      case 'terminal-resize':
+        if (view.page === '/console.html') this.#running?.vm.resize(request.cols, request.rows);
+        break;
+      case 'display-input':
+        if (view.page === '/display.html') this.#displayInput(request.input);
+        break;
+      case 'vm-request': return this.#command(view, request.command);
+    }
+  }
+
+  async control(action: VmControlAction) {
+    await this.#ready;
+    if (action === 'delete') return this.#remove();
+    if (action !== 'stop' && (this.#deletionPending || this.#removing)) throw new Error('This VM is being removed.');
+
+    switch (action) {
+      case 'start': return this.#start();
+      case 'stop': return this.#stop();
+      case 'suspend': return this.#suspend();
+      case 'restart':
+        if (this.#state.phase === 'suspended') throw new Error('Resume or discard the saved session first.');
+        await this.#stop();
+        this.#start(false);
+        return;
+      default: throw new Error('Unknown VM action.');
+    }
+  }
+
+  #start(resume = this.#state.phase === 'suspended') {
+    if (this.#lifecycle || this.#removing || this.#deletionPending) return;
+    this.#state = { phase: 'starting' };
+    for (const view of this.#views) view.consoleOpen = false;
+    this.#update({});
+    this.#lifecycle = this.#run(resume).then(
+      () => this.#update({ phase: this.#state.phase === 'suspending' ? 'suspended' : 'stopped' }),
+      async (error: unknown) => this.#update({
+        phase: resume && await hasSavedSession(this.id).catch(() => false) ? 'suspended' : 'failed', error: errorMessage(error),
+      }),
+    ).finally(() => { this.#lifecycle = undefined; });
+  }
+
+  async #stop() {
+    const vm = this.#running?.vm;
+    if (!vm || this.#state.phase !== 'running') return;
+    this.#update({ phase: 'stopping' });
+    if (!(await vm.sync({ timeout: 5000 }).catch(() => false))) {
+      this.#update({ diskNotice: 'Debian could not confirm that all disk writes were saved.' });
+    }
+    await vm.stop();
+    await this.#lifecycle;
+  }
+
+  async #suspend(auto = false) {
+    const running = this.#running;
+    if (!running || this.#state.phase !== 'running') throw new Error('Start Debian before suspending it.');
+    const { vm, settings } = running;
+    this.#update({ phase: 'suspending' });
+    try {
+      await vm.snapshot({
+        commitTimeoutMs: 60_000,
+        commit: async (snapshot, signal) => {
+          await storeSavedSession(this.id, {
+            settings: { ...settings, network: { ...settings.network, authKey: '' } },
+            consoleLog: this.#consoleLog,
+          }, snapshot, signal);
+          this.#autoResume = auto;
+        },
+      });
+      await this.#lifecycle;
+      if (auto && this.#hasActiveViews()) this.#start();
+    } catch (error) {
+      if (this.#running === running) this.#update({ phase: 'running' });
+      throw error;
+    }
+  }
+
+  #hasActiveViews() {
+    return this.#views.values().some((view) => view.page !== '/machine.html');
+  }
+
+  async #remove() {
+    if (this.#removing || (this.#lifecycle && this.#state.phase !== 'running')) {
+      throw new Error('Wait for the current VM operation to finish and try again.');
+    }
+    this.#removing = true;
+    try {
+      await this.#stop();
+      await withStoppedDisk(this.id, async () => {
+        const marked = await browser.runtime.sendMessage({ type: 'vm-mark-deleting', vmId: this.id });
+        if (marked?.error) throw new Error(marked.error);
+        this.#deletionPending = true;
+        await clearSavedSession(this.id);
+        await deleteDisk(this.id);
+        const removed = await browser.runtime.sendMessage({ type: 'vm-forget', vmId: this.id });
+        if (removed?.error) throw new Error(removed.error);
+      });
+      for (const view of this.#views) view.send({ type: 'error', message: 'This virtual machine was deleted.' });
+      this.onRemoved();
+    } finally {
+      this.#removing = false;
+    }
+  }
+
+  #scheduleIdleSuspend() {
+    clearTimeout(this.#idleTimer);
+    if (this.#idleSeconds < 0 || this.#hasActiveViews() || this.#state.phase !== 'running') return;
+    this.#idleTimer = setTimeout(() => {
+      void this.#suspend(true).catch((error: unknown) => this.#update({ error: errorMessage(error) }));
+    }, this.#idleSeconds * 1000);
+  }
+
+  #displayInput(input: DisplayInput) {
+    const devices = this.#running?.vm.evdev;
+    if (!devices) return;
+    if (input.action === 'key') devices.key(input.code, input.down);
+    else if (input.action === 'button') {
+      if (devices.tabletOpen) devices.tabletButton(input.code, input.down);
+      else devices.button(input.code, input.down);
+    } else if (input.action === 'move') {
+      if (devices.tabletOpen) devices.moveTo(input.x, input.y);
+      else devices.move(input.dx, input.dy);
+    } else if (input.action === 'wheel') {
+      if (devices.tabletOpen) devices.tabletWheel(input.clicks);
+      else devices.wheel(input.clicks);
+    } else devices.releaseAll();
+  }
+
+  async #command(view: View, command: VmCommand): Promise<VmCommandResult> {
+    await this.#ready;
+    const running = this.#running;
+    if (view.page === '/display.html' && command.type === 'display-frame') {
+      return this.#frame(running?.vm, command.since);
+    }
+    if (view.page === '/preview.html' && command.type === 'preview-fetch' && view.port && running) {
+      return fetchGuestPage(running.vm, view.port, command.path);
+    }
+    if (view.page !== '/machine.html') throw new Error('This action is available in VM settings.');
+    if (command.type === 'vm-control') {
+      if (command.vmId !== this.id || command.action === 'delete') throw new Error('This action is unavailable in VM settings.');
+      return this.control(command.action);
+    }
+    if (this.#deletionPending || this.#removing) throw new Error('This VM is being removed.');
+    if (command.type === 'diagnostics') return { log: this.#log + '\n' + this.#consoleLog, cmdline: running?.vm.cmdline };
+    if (command.type === 'disk-status') return diskStatus(this.id, running?.vm);
+    if (command.type === 'disk-export') return exportDisk(this.id, running?.vm);
+    if (command.type === 'vm-discard-session') {
+      if (this.#state.phase !== 'suspended') return;
+      await withStoppedDisk(this.id, async () => {
+        if (this.#state.phase !== 'suspended') throw new Error('The VM is already resuming.');
+        await clearSavedSession(this.id);
+        this.#update({ phase: 'stopped', error: undefined });
+      });
+      return;
+    }
+    if (command.type === 'disk-import' || command.type === 'disk-reset') {
+      if (this.#state.phase === 'suspended') throw new Error('Discard or resume the saved session before changing this disk.');
+      return command.type === 'disk-import' ? importDisk(this.id, command.file) : resetDisk(this.id);
+    }
+    if (command.type === 'device-status') return running?.peripherals.status() ?? { serial: [], usb: [], bluetooth: { enabled: false, devices: [] } };
+    if (!running || this.#state.phase !== 'running') throw new Error('Start Debian first.');
+    const { vm, peripherals } = running;
+    switch (command.type) {
+      case 'disk-sync':
+        if (!(await vm.sync({ timeout: 10_000 }))) throw new Error('The guest did not confirm a disk sync.');
+        return;
+      case 'audio-resume':
+        running.audio?.resume();
+        running.microphone?.retry();
+        running.camera?.retry();
+        return;
+      case 'tailscale-logout':
+        if (!vm.tailscale) throw new Error('Tailscale is disabled in this session.');
+        await vm.tailscale.logout();
+        return;
+      case 'serial-attach': return peripherals.attachSerial(command.key, command.slot);
+      case 'usb-attach': return peripherals.attachUsb(command.key, command.slot);
+      case 'device-detach': return peripherals.detach(command.device, command.slot);
+      case 'bluetooth-refresh': return peripherals.refreshBluetooth();
+      case 'bluetooth-bridge': {
+        if (!command.channel.startsWith(bluetoothChannelPrefix)) throw new Error('Invalid Bluetooth connection.');
+        view.bluetoothChannel = command.channel;
+        await peripherals.attachBluetoothBridge(command.channel, command.devices);
+        if (!this.#views.has(view)) await peripherals.detachBluetoothBridge(command.channel);
+        return;
+      }
+      case 'bluetooth-forget': return peripherals.forgetBluetooth(command.id);
+      default: throw new Error('The VM action is unavailable in this view.');
+    }
+  }
+
+  #frame(vm: WorkerKernel | undefined, since?: string) {
+    if (!vm) return { frame: null };
+    const scanout = vm.gl?.gpu?.scanout;
+    const mode = vm.display?.mode;
+    const sequence = scanout
+      ? `gpu:${scanout.resource}:${scanout.seq}`
+      : mode ? `fb:${mode.width}:${mode.height}:${vm.frameSeq}` : 'blank';
+    if (sequence === since) {
+      if (!scanout) vm.requestFrame();
+      return { sequence };
+    }
+    return { sequence, frame: vm.frame() ?? null };
+  }
+
+  #update(patch: Partial<VmState>) {
+    this.#state = { ...this.#state, ...patch };
+    for (const view of this.#views) view.send({ type: 'vm-state', state: this.#state });
+    this.onState(this.#state);
+  }
+
+  async #run(resume: boolean) {
+    await navigator.locks.request(vmStorageName(this.id), { ifAvailable: true }, async (lock) => {
+      if (!lock) throw new Error('The Debian disk is already in use.');
+
+      const config = await browser.runtime.sendMessage({ type: 'vm-boot-settings', vmId: this.id }) as {
+        settings?: VmSettings;
+        identity?: TailscaleControlState;
+        global?: GlobalSettings;
+        error?: string;
+      };
+      if (!config?.settings || !config.global) throw new Error(config?.error ?? 'Could not load VM settings.');
+      const saved = resume ? await loadSavedSession(this.id) : undefined;
+      if (resume && !saved) throw new Error('The saved session is missing.');
+      const { identity, global } = config;
+      const settings = saved ? mergeVmSettings(saved.header.settings) : config.settings;
+      this.#idleSeconds = config.settings.session.idleSeconds;
+      this.#log = '';
+      this.#consoleLog = saved?.header.consoleLog ?? '';
+      const controller = new AbortController();
+      const consoleDecoder = new TextDecoder();
+      const { mode, tailscaleWithWisp, exitNode, hostname, controlUrl } = settings.network;
+      this.#update({ network: { mode, tailscaleWithWisp, exitNode, hostname, controlUrl } });
+      let identityWrites = Promise.resolve();
+      let vm: WorkerKernel | undefined;
+      try {
+        const runtime = await startDebian({
+          settings,
+          diskName: settings.storage.enabled ? await activeDiskName(this.id) : undefined,
+          identity,
+          restore: saved?.snapshot,
+          signal: controller.signal,
+          reserveResources: (allocation, memoryMiB) => this.resources.reserve(this.id, allocation, global.resources, memoryMiB),
+          onDiskError: () => this.#update({ diskNotice: 'Debian reported a disk write error.' }),
+          onLog: (message) => { this.#log = (this.#log + message + '\n').slice(-80_000); },
+          onOutput: (bytes) => {
+            const data = consoleDecoder.decode(bytes, { stream: true });
+            this.#consoleLog = (this.#consoleLog + data).slice(-128_000);
+            for (const view of this.#views) {
+              if (view.consoleOpen) view.send({ type: 'terminal-data', data });
+            }
+          },
+          onTailscale: (event) => {
+            if (event.type === 'status') {
+              const { state, authURL, error, exitNode, exitNodes } = event.status;
+              this.#update({ tailscale: { state, authURL, error, exitNode, exitNodes } });
+            } else if (event.type === 'state') {
+              identityWrites = identityWrites.then(async () => {
+                const response = await browser.runtime.sendMessage({
+                  type: 'vm-save-identity', vmId: this.id, identity: event.state, authKey: event.state.authorized ? settings.network.authKey : undefined,
+                });
+                if (response?.error) throw new Error(response.error);
+              }).catch(() => {
+                this.#update({ identityNotice: 'Could not save the Tailscale identity. You may need to sign in again.' });
+              });
+            }
+          },
+        });
+
+        vm = runtime.vm;
+        const allocation = { cpus: vm.stats().cpus, memoryMiB: vm.memoryMiB };
+        this.resources.allocated(this.id, allocation);
+        if (settings.storage.enabled) {
+          const disk = vm.disks[0];
+          if (!disk?.persistent) throw new Error(disk?.notice ?? 'Persistent storage could not be attached.');
+        }
+        if (runtime.audio) runtime.audio.muted = config.settings.sound.muted;
+        const peripherals = new Peripherals(vm, settings);
+        this.#running = { ...runtime, settings, peripherals };
+        void peripherals.restore().catch((error: unknown) => { this.#log += '\n' + errorMessage(error); });
+        if (saved) await clearSavedSession(this.id);
+        if (global.startup.openConsole && !this.#views.values().some(({ page }) => page === '/console.html')) {
+          void browser.runtime.sendMessage({ type: 'vm-open-console', vmId: this.id }).catch(() => {});
+        }
+        const restoredComputeDiffers = !!saved && (allocation.cpus !== config.settings.cpu.cores
+          || allocation.memoryMiB !== config.settings.memory.mib);
+        this.#update({
+          phase: 'running',
+          settingsChanged: this.#state.settingsChanged || requiresVmRestart(settings, config.settings) || restoredComputeDiffers,
+          hardware: { ...allocation, transport: vm.transport, display: !!vm.display, audio: !!runtime.audio },
+        });
+        this.#scheduleIdleSuspend();
+
+        const { kind, reason } = await vm.exited;
+        if (kind !== 'halt' && kind !== 'stopped') throw new Error(reason || `Debian exited (${kind}).`);
+      } finally {
+        const running = this.#running;
+        this.#running = undefined;
+        running?.peripherals.close();
+        clearTimeout(this.#idleTimer);
+        controller.abort();
+        try {
+          await vm?.stop();
+          await identityWrites;
+        } finally {
+          this.resources.release(this.id);
+        }
+      }
+    });
+  }
+}
+

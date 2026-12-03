@@ -1,19 +1,11 @@
 import type { DisplayFrame, GattDeviceInfo, TailscaleStatus, UsbDeviceKey } from 'unkernel/web';
-import type { AppDisplay } from './app-display';
-import type { publicNetworkSettings } from './vm-settings';
+import type { NetworkSettings } from './vm-settings';
 
 export const vmPortPrefix = 'browserlinux-view:';
 
-export interface AppListing {
-  id: string;
-  name: string;
-  description?: string;
-  kind: 'terminal' | 'graphical';
-}
-
 export interface VmState {
   phase: 'idle' | 'starting' | 'running' | 'suspending' | 'suspended' | 'stopping' | 'stopped' | 'failed';
-  settings?: ReturnType<typeof publicNetworkSettings>;
+  network?: Pick<NetworkSettings, 'mode' | 'tailscaleWithWisp' | 'exitNode' | 'hostname' | 'controlUrl'>;
   hardware?: { cpus: number; memoryMiB: number; transport: string; display: boolean; audio: boolean };
   tailscale?: Pick<TailscaleStatus, 'state' | 'authURL' | 'error' | 'exitNode' | 'exitNodes'>;
   settingsChanged?: boolean;
@@ -22,12 +14,10 @@ export interface VmState {
   error?: string;
 }
 
-export interface RunningApp {
-  instanceId: string;
-  name: string;
-  number: number;
-  tabId?: number;
-}
+export const vmPhaseLabels: Record<VmState['phase'], string> = {
+  idle: 'Checking state…', starting: 'Starting…', running: 'Running', stopping: 'Stopping…',
+  suspending: 'Saving session…', suspended: 'Suspended', stopped: 'Powered off', failed: 'Could not start',
+};
 
 export interface DiskStatus {
   exists: boolean;
@@ -38,7 +28,7 @@ export interface DiskStatus {
   persistent: boolean;
 }
 
-export interface DeviceSlot {
+interface DeviceSlot {
   slot: number;
   label: string;
   attached: boolean;
@@ -54,15 +44,16 @@ export interface PeripheralStatus {
   bluetooth: { enabled: boolean; devices: { id: string; name: string; connected: boolean }[] };
 }
 
+export const vmControlActions = ['start', 'stop', 'suspend', 'restart', 'delete'] as const;
+export type VmControlAction = (typeof vmControlActions)[number];
+
 interface VmCommands {
-  'app-display': { args: { key?: string }; result: AppDisplay };
+  'vm-control': { args: { vmId: string; action: VmControlAction }; result: void };
   'diagnostics': { args: object; result: { log: string; cmdline?: string } };
   'disk-status': { args: object; result: DiskStatus };
   'disk-export': { args: object; result: Blob };
   'disk-import': { args: { file: Blob }; result: number };
   'disk-reset': { args: object; result: void };
-  'vm-restart': { args: object; result: void };
-  'vm-suspend': { args: object; result: void };
   'vm-discard-session': { args: object; result: void };
   'disk-sync': { args: object; result: void };
   'device-status': { args: object; result: PeripheralStatus };
@@ -90,34 +81,20 @@ export type DisplayInput =
   | { action: 'wheel'; clicks: number }
   | { action: 'release' };
 
-export type GraphicsEvent =
-  | { type: 'wayland-connected' }
-  | { type: 'wayland-data'; bytes: Uint8Array }
-  | { type: 'wayland-closed' };
-
-export type ViewRequest =
-  | { type: 'vm-start' }
-  | { type: 'vm-stop' }
-  | { type: 'refresh-apps' }
-  | { type: 'open-app'; accelerated?: boolean }
-  | { type: 'end-app'; instanceId: string }
+export type ViewInput =
+  | { type: 'open-console' }
   | { type: 'terminal-input'; data: string }
   | { type: 'terminal-resize'; cols: number; rows: number }
-  | { type: 'wayland-write'; bytes: Uint8Array }
-  | { type: 'display-input'; input: DisplayInput }
-  | { type: 'vm-request'; id: string; command: VmCommand };
+  | { type: 'display-input'; input: DisplayInput };
+
+export type ViewRequest = ViewInput | { type: 'vm-request'; id: number; command: VmCommand };
 
 export type ViewEvent =
   | { type: 'vm-state'; state: VmState }
-  | { type: 'apps'; apps: AppListing[] }
-  | { type: 'running-apps'; apps: RunningApp[] }
-  | { type: 'app'; app: AppListing }
-  | { type: 'app-attached'; number: number }
-  | { type: 'app-ended'; message: string }
+  | { type: 'machine-state'; vmId: string; state: VmState }
   | { type: 'error'; message: string }
   | { type: 'terminal-data'; data: string }
-  | { type: 'vm-result'; id: string; result?: VmCommandResult; error?: string }
-  | GraphicsEvent;
+  | { type: 'vm-result'; id: number; result?: VmCommandResult; error?: string };
 
 export function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : String(error);

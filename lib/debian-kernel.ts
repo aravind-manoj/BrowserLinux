@@ -1,10 +1,28 @@
-import { browser } from 'wxt/browser';
-import type { CreateKernelOptions, KernelSnapshot, NetSpec, TailscaleControlState, TailscaleEvent } from 'unkernel/web';
+import type { CreateKernelOptions, KernelSnapshot, NetSpec, TailscaleControlState, TailscaleEvent, WorkerOption } from 'unkernel/web';
 import { bundledDebian, bundledDebianStamp } from './bundled-debian';
 import { loadUnkernel } from './unkernel';
-import { gibibyte, memoryChoices, recommendedCpuCount, splitList, tailnetEnabled, vmNeedsWorker, type VmSettings } from './vm-settings';
+import { gibibyte, memoryChoices, splitList, tailnetEnabled, type VmSettings } from './vm-settings';
 
-const identityKey = 'tailscaleIdentity';
+export interface VmAllocation {
+  cpus: number;
+  memoryMiB: number;
+}
+
+let debianImage: Promise<Blob> | undefined;
+
+function loadDebianImage() {
+  debianImage ??= (async () => {
+    const image = await fetch(new URL('/linux/debian.erofs', location.href));
+    if (!image.ok) throw new Error('The bundled Debian image could not be opened.');
+    const blob = await image.blob();
+    if (blob.size !== bundledDebian.size) throw new Error('The bundled Debian image has an unexpected size.');
+    return blob;
+  })().catch((error: unknown) => {
+    debianImage = undefined;
+    throw error;
+  });
+  return debianImage;
+}
 
 interface StartDebianOptions {
   settings: VmSettings;
@@ -12,19 +30,11 @@ interface StartDebianOptions {
   identity?: TailscaleControlState;
   restore?: KernelSnapshot;
   signal: AbortSignal;
+  reserveResources(allocation: VmAllocation, recommendedMemoryMiB: number): void;
   onTailscale: (event: TailscaleEvent) => void;
   onDiskError: () => void;
   onOutput: (bytes: Uint8Array) => void;
   onLog: (message: string) => void;
-}
-
-export function saveTailscaleIdentity(state: TailscaleControlState) {
-  return browser.storage.local.set({ [identityKey]: state });
-}
-
-export async function loadTailscaleIdentity() {
-  const saved = (await browser.storage.local.get(identityKey))[identityKey];
-  return saved as TailscaleControlState | undefined;
 }
 
 function makeNetwork(settings: VmSettings['network'], identity?: TailscaleControlState): NetSpec | undefined {
@@ -45,24 +55,24 @@ function makeNetwork(settings: VmSettings['network'], identity?: TailscaleContro
 }
 
 export async function startDebian({
-  settings, diskName, identity, restore, signal, onTailscale, onDiskError, onOutput, onLog,
+  settings, diskName, identity, restore, signal, reserveResources, onTailscale, onDiskError, onOutput, onLog,
 }: StartDebianOptions) {
   const { cpu, memory, storage, display, sound, distro, network } = settings;
   const sdk = await loadUnkernel();
-  const useWorker = cpu.worker || vmNeedsWorker(settings) || (restore?.cpus ?? 1) > 1;
-  const cpuBlocker = useWorker ? sdk.webCpuBlocker({ worker: true }) : undefined;
-  const cores = restore ? (restore.cpus ?? 1) : cpu.cores || (useWorker && !cpuBlocker ? recommendedCpuCount(navigator.hardwareConcurrency) : 1);
-  if (cores > 1 && cpuBlocker) throw new Error(cpuBlocker + ' Choose Auto or one vCPU in Settings for a fresh boot.');
+  const cpuBlocker = sdk.webCpuBlocker({ worker: true });
+  const cores = restore ? (restore.cpus ?? 1) : cpu.cores;
+  if (cores > 1 && cpuBlocker) throw new Error(cpuBlocker + ' Set this VM to one vCPU in Compute for a fresh boot.');
+  const memoryMiB = restore ? restore.memory.byteLength / (1024 ** 2) : memory.mib;
+  reserveResources({ cpus: cores, memoryMiB }, sdk.autoMemoryMiB().mib);
+
   let imageUrl: string | undefined;
   if (distro.boot !== 'base') {
-    const image = await fetch(new URL('/linux/debian.erofs', location.href), { signal });
-    if (!image.ok) throw new Error('The bundled Debian image could not be opened.');
-    const blob = await image.blob();
-    if (blob.size !== bundledDebian.size) throw new Error('The bundled Debian image has an unexpected size.');
     if (restore && restore.disks[0]?.stamp !== bundledDebianStamp) {
       throw new Error('The saved session belongs to a different Debian image. Discard the session to boot this image.');
     }
-    // Blob URLs support the byte ranges unkernel uses to read the bundled image.
+    const blob = await loadDebianImage();
+    signal.throwIfAborted();
+    // Each worker gets its own URL for the same immutable image bytes.
     imageUrl = URL.createObjectURL(blob);
     if (restore) {
       const [root, ...disks] = restore.disks;
@@ -82,7 +92,6 @@ export async function startDebian({
   try {
     signal.throwIfAborted();
     const [width = 1024, height = 768] = display.resolution.split('x').map(Number);
-    const memoryMiB = memory.mib || sdk.autoMemoryMiB().mib;
     const cmdline = [
       cpu.cmdline.trim() || 'console=hvc0 rdinit=/init',
       distro.boot === 'safe' ? 'kw.root=initramfs' : '',
@@ -90,7 +99,9 @@ export async function startDebian({
       display.gl ? 'kw.gl=1' : '',
     ].filter(Boolean).join(' ');
 
-    const options: CreateKernelOptions = {
+    const options: CreateKernelOptions & WorkerOption & { worker: true } = {
+      worker: true,
+      transferRestore: true,
       cpus: cores,
       jit: cpu.jit,
       cmdline,
@@ -100,7 +111,8 @@ export async function startDebian({
       disks: storage.enabled ? [{ kind: 'data', backend: 'opfs', template: 'bundled', name: diskName, size: Math.floor(storage.gib * gibibyte) }] : [],
       display: display.enabled || display.gpu ? { width, height } : false,
       gpu: display.gpu,
-      shm: restore ? 'shm' in restore.devices : display.appMode === 'accelerated',
+      // A saved VM still needs the device layout it was suspended with.
+      shm: restore && 'shm' in restore.devices,
       gl: display.gl,
       vk: display.vk,
       va: display.va,
@@ -118,9 +130,7 @@ export async function startDebian({
       onOutput,
       log: onLog,
     };
-    const vm = useWorker
-      ? await sdk.createKernel({ ...options, worker: true, transferRestore: true })
-      : await sdk.createKernel({ ...options, worker: false });
+    const vm = await sdk.createKernel(options);
     void vm.exited.then(release, release);
     return { vm, audio, microphone, camera };
   } catch (error) {

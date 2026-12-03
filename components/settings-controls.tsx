@@ -1,43 +1,69 @@
-import type { ReactNode } from 'react';
+import { cloneElement, useId, type ReactElement, type ReactNode } from 'react';
+import { Button } from './ui/button';
+import { Card } from './ui/card';
+import { Label } from './ui/label';
+import { NativeSelect, NativeSelectOption } from './ui/native-select';
+import { Switch } from './ui/switch';
 
-export const fieldClass = 'w-full min-w-0 rounded-lg border border-line bg-canvas px-3 py-2.5 text-sm text-foreground placeholder:text-muted focus:border-foreground outline-none disabled:opacity-45';
-
-export function SettingsGroup({ title, children }: { title?: string; children: ReactNode }) {
+export function SettingsMenuButton({ current, disabled, onClick, children }: {
+  current?: 'page' | 'step';
+  disabled?: boolean;
+  onClick(): void;
+  children: ReactNode;
+}) {
   return (
-    <section className="overflow-hidden rounded-xl border border-line bg-surface">
-      {title && <h3 className="border-b border-line px-4 py-3 text-sm font-semibold sm:px-5">{title}</h3>}
-      <div className="divide-y divide-line">{children}</div>
-    </section>
+    <Button type="button" variant="ghost" aria-current={current} disabled={disabled} onClick={onClick}
+      className="w-full justify-start hover:bg-background aria-[current]:bg-success/12 aria-[current]:hover:bg-success/18">
+      {children}
+    </Button>
   );
 }
 
-export function SettingRow({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+export function SettingsGroup({ title, children, heading: Heading = 'h3' }: {
+  title?: string;
+  children: ReactNode;
+  heading?: 'h2' | 'h3';
+}) {
   return (
-    <label className="grid gap-3 px-4 py-3.5 sm:grid-cols-[minmax(0,1fr)_minmax(10rem,36%)] sm:items-center sm:gap-7 sm:px-5">
-      <span className="min-w-0">
-        <span className="block text-sm font-medium">{label}</span>
-        {hint && <span className="mt-1 block max-w-lg text-xs leading-relaxed text-muted">{hint}</span>}
-      </span>
-      {children}
-    </label>
+    <Card className="gap-0 overflow-hidden bg-surface py-0 shadow-none">
+      {title && <Heading className="border-b px-4 py-3 text-sm font-semibold sm:px-5">{title}</Heading>}
+      <div className="divide-y">{children}</div>
+    </Card>
+  );
+}
+
+export function SettingRow({ label, hint, children }: {
+  label: string;
+  hint?: string;
+  children: ReactElement<{ id?: string; 'aria-describedby'?: string }>;
+}) {
+  const id = useId();
+  const inputId = children.props.id ?? id;
+  const hintId = hint ? id + '-hint' : undefined;
+  return (
+    <div className="grid gap-3 px-4 py-3.5 sm:grid-cols-[minmax(0,1fr)_minmax(10rem,36%)] sm:items-center sm:gap-7 sm:px-5">
+      <div className="min-w-0">
+        <Label htmlFor={inputId}>{label}</Label>
+        {hint && <p id={hintId} className="mt-1 max-w-lg text-xs leading-relaxed text-muted-foreground">{hint}</p>}
+      </div>
+      {cloneElement(children, { id: inputId, 'aria-describedby': hintId })}
+    </div>
   );
 }
 
 export function Toggle({
   label, hint, checked, onChange, disabled,
 }: { label: string; hint?: string; checked: boolean; onChange(value: boolean): void; disabled?: boolean }) {
+  const id = useId();
+  const hintId = hint ? id + '-hint' : undefined;
   return (
-    <label className="flex cursor-pointer items-center justify-between gap-4 px-4 py-3.5 has-disabled:cursor-default sm:px-5">
-      <span>
-        <span className="block text-sm font-medium">{label}</span>
-        {hint && <span className="mt-1 block max-w-lg text-xs leading-relaxed text-muted">{hint}</span>}
-      </span>
-      <input
-        type="checkbox" role="switch" checked={checked} disabled={disabled}
-        className="vm-switch"
-        onChange={(event) => onChange(event.target.checked)}
-      />
-    </label>
+    <div className="flex items-center justify-between gap-4 px-4 py-3.5 sm:px-5">
+      <div>
+        <Label htmlFor={id}>{label}</Label>
+        {hint && <p id={hintId} className="mt-1 max-w-lg text-xs leading-relaxed text-muted-foreground">{hint}</p>}
+      </div>
+      <Switch id={id} checked={checked} disabled={disabled} aria-describedby={hintId} onCheckedChange={onChange} />
+    </div>
   );
 }
 
@@ -49,9 +75,9 @@ export function CountSelect({
 }) {
   return (
     <SettingRow label={label} hint={hint}>
-      <select className={fieldClass} value={value} onChange={(event) => onChange(Number(event.target.value))}>
-        {choices.map(([number, name]) => <option value={number} key={number}>{name}</option>)}
-      </select>
+      <NativeSelect value={value} onChange={(event) => onChange(Number(event.target.value))}>
+        {choices.map(([number, name]) => <NativeSelectOption value={number} key={number}>{name}</NativeSelectOption>)}
+      </NativeSelect>
     </SettingRow>
   );
 }

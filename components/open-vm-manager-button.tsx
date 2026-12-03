@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
+import { PanelsTopLeft } from 'lucide-react';
 import { browser } from 'wxt/browser';
+import { Button } from './ui/button';
 
-export function OpenLauncherButton({ className = '' }: { className?: string }) {
+export function OpenVmManagerButton({ variant = 'outline' }: { variant?: 'default' | 'outline' }) {
   const [windowId, setWindowId] = useState<number>();
   const [error, setError] = useState(false);
 
@@ -21,17 +23,17 @@ export function OpenLauncherButton({ className = '' }: { className?: string }) {
 
   return (
     <>
-      <button
+      <Button
         type="button"
+        variant={variant}
         onClick={open}
         disabled={windowId === undefined}
-        className={`button ${className}`}
       >
-        Open launcher
-      </button>
+        <PanelsTopLeft aria-hidden="true" />Open VM manager
+      </Button>
       {error && (
         <p className="basis-full text-sm text-foreground" role="alert">
-          Open the launcher from the BrowserLinux toolbar button.
+          Open the VM manager from the BrowserLinux toolbar button.
         </p>
       )}
     </>

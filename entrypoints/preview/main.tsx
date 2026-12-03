@@ -1,10 +1,17 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
+import { BrandLogo } from '@/components/brand-logo';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { useExtensionTheme, useGlobalPreferences } from '@/lib/use-settings';
 import { useVmView } from '@/lib/use-vm-view';
+import { vmPageId } from '@/lib/vm-route';
 import { errorMessage, type VmState } from '@/lib/vm-protocol';
 import type { VmConnection } from '@/lib/vm-client';
 import '@/styles/global.css';
 
+const vmId = vmPageId();
 const port = Number(new URL(location.href).searchParams.get('port'));
 const guestOrigin = 'http://127.0.0.1:' + port;
 const policy = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src blob: data:; font-src blob: data:; form-action \'none\'">';
@@ -92,7 +99,9 @@ function Preview() {
   const [request, setRequest] = useState({ path: '/' });
   const [html, setHtml] = useState('');
   const [status, setStatus] = useState('');
-  const { connection, error } = useVmView((event) => { if (event.type === 'vm-state') setVm(event.state); });
+  const preferences = useGlobalPreferences();
+  useExtensionTheme(preferences.appearance.theme);
+  const { connection, error } = useVmView(vmId, (event) => { if (event.type === 'vm-state') setVm(event.state); });
 
   useEffect(() => {
     if (!connection || vm.phase !== 'running') return;
@@ -117,16 +126,17 @@ function Preview() {
 
   return (
     <main className="flex h-dvh flex-col">
-      <form className="flex flex-wrap items-center gap-2 border-b border-line bg-surface p-3" onSubmit={navigate}>
-        <label htmlFor="guest-path" className="font-mono text-xs text-muted">Guest port {port}</label>
-        <input id="guest-path" className="min-w-30 flex-1 rounded border border-line bg-canvas px-2 py-1.5 font-mono text-sm" value={path} onChange={(event) => setPath(event.target.value)} />
-        <button className="button button-compact" disabled={vm.phase !== 'running'}>Load</button>
-        <span role="status" className="text-xs text-muted">{error || (vm.phase === 'running' ? status : 'Waiting for Debian')}</span>
+      <form className="flex flex-wrap items-center gap-2 border-b bg-surface p-3" onSubmit={navigate}>
+        <BrandLogo />
+        <Label htmlFor="guest-path" className="font-mono text-xs text-muted-foreground">Guest port {port}</Label>
+        <Input id="guest-path" className="min-w-30 flex-1 font-mono" value={path} onChange={(event) => setPath(event.target.value)} />
+        <Button type="submit" variant="outline" disabled={vm.phase !== 'running'}>Load</Button>
+        <span role="status" className="text-xs text-muted-foreground">{error || (vm.phase === 'running' ? status : 'Waiting for Debian')}</span>
       </form>
       <iframe
         ref={iframe}
         title="Guest server preview"
-        className="min-h-0 flex-1 bg-white"
+        className="min-h-0 flex-1 bg-background"
         sandbox="allow-same-origin"
         srcDoc={html}
         onLoad={() => {

@@ -1,39 +1,34 @@
 import type { KernelSnapshot } from 'unkernel/web';
 import { bundledDebianStamp } from '@/lib/bundled-debian';
 import { loadUnkernel } from '@/lib/unkernel';
+import { legacySnapshotName, legacyVmId, vmStorageName } from '@/lib/vm-id';
 import type { VmSettings } from '@/lib/vm-settings';
-import type { DesktopApp } from './desktop-apps';
 
-const fileName = 'browserlinux-session.snapshot';
-
-export interface SavedTerminal {
-  id: string;
-  number: number;
-  app: DesktopApp;
-  ptyId: string;
+function sessionFileName(vmId: string) {
+  return vmId === legacyVmId ? legacySnapshotName : vmStorageName(vmId) + '-session.snapshot';
 }
 
-export interface SavedSessionHeader {
+interface SavedSessionHeader {
   settings: VmSettings;
-  terminals: SavedTerminal[];
+  consoleLog?: string;
 }
 
-async function savedFile() {
+async function savedFile(vmId: string) {
   try {
     const directory = await navigator.storage.getDirectory();
-    return await (await directory.getFileHandle(fileName)).getFile();
+    return await (await directory.getFileHandle(sessionFileName(vmId))).getFile();
   } catch (error) {
     if (error instanceof DOMException && error.name === 'NotFoundError') return undefined;
     throw error;
   }
 }
 
-export async function hasSavedSession() {
-  return !!(await savedFile())?.size;
+export async function hasSavedSession(vmId: string) {
+  return !!(await savedFile(vmId))?.size;
 }
 
-export async function loadSavedSession() {
-  const file = await savedFile();
+export async function loadSavedSession(vmId: string) {
+  const file = await savedFile(vmId);
   if (!file?.size) return;
   const headerLength = new DataView(await file.slice(0, 4).arrayBuffer()).getUint32(0);
   const header = JSON.parse(await file.slice(4, 4 + headerLength).text()) as SavedSessionHeader;
@@ -42,14 +37,14 @@ export async function loadSavedSession() {
   return { header, snapshot };
 }
 
-export async function clearSavedSession() {
+export async function clearSavedSession(vmId: string) {
   const directory = await navigator.storage.getDirectory();
-  await directory.removeEntry(fileName).catch((error: unknown) => {
+  await directory.removeEntry(sessionFileName(vmId)).catch((error: unknown) => {
     if (!(error instanceof DOMException && error.name === 'NotFoundError')) throw error;
   });
 }
 
-export async function storeSavedSession(header: SavedSessionHeader, snapshot: KernelSnapshot, signal: AbortSignal) {
+export async function storeSavedSession(vmId: string, header: SavedSessionHeader, snapshot: KernelSnapshot, signal: AbortSignal) {
   const sdk = await loadUnkernel();
   signal.throwIfAborted();
   const json = new TextEncoder().encode(JSON.stringify(header));
@@ -61,7 +56,7 @@ export async function storeSavedSession(header: SavedSessionHeader, snapshot: Ke
     snapshot = { ...snapshot, disks: [{ ...root, stamp: bundledDebianStamp }, ...disks] };
   }
   const directory = await navigator.storage.getDirectory();
-  const handle = await directory.getFileHandle(fileName, { create: true });
+  const handle = await directory.getFileHandle(sessionFileName(vmId), { create: true });
   const target = await handle.createWritable();
   const abort = () => { void target.abort().catch(() => {}); };
   signal.addEventListener('abort', abort, { once: true });
@@ -78,5 +73,5 @@ export async function storeSavedSession(header: SavedSessionHeader, snapshot: Ke
   } finally {
     signal.removeEventListener('abort', abort);
   }
-  if (signal.aborted) await clearSavedSession();
+  if (signal.aborted) await clearSavedSession(vmId);
 }

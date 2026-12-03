@@ -1,35 +1,37 @@
-import type { KernelHandle, WorkerKernel } from 'unkernel/web';
-import { dataDiskName, vmLockName } from '@/lib/vm-settings';
+import type { WorkerKernel } from 'unkernel/web';
+import { legacyVmId, vmStorageName } from '@/lib/vm-id';
 import { loadUnkernel } from '@/lib/unkernel';
 import type { DiskStatus } from '@/lib/vm-protocol';
 import type { DiskJob } from './data-disk-worker';
 
-const alternateDiskName = dataDiskName + '-import';
-const diskPointerFile = 'browserlinux-active-disk';
+function diskPointerFile(vmId: string) {
+  return vmId === legacyVmId ? 'browserlinux-active-disk' : vmStorageName(vmId) + '-active-disk';
+}
 
-export async function activeDiskName() {
+export async function activeDiskName(vmId: string) {
+  const name = vmStorageName(vmId);
   const directory = await navigator.storage.getDirectory();
   try {
-    const file = await (await directory.getFileHandle(diskPointerFile)).getFile();
-    return (await file.text()) === alternateDiskName ? alternateDiskName : dataDiskName;
+    const file = await (await directory.getFileHandle(diskPointerFile(vmId))).getFile();
+    const alternate = name + '-import';
+    return (await file.text()) === alternate ? alternate : name;
   } catch (error) {
-    if (error instanceof DOMException && error.name === 'NotFoundError') return dataDiskName;
+    if (error instanceof DOMException && error.name === 'NotFoundError') return name;
     throw error;
   }
 }
 
-export async function diskStatus(vm?: KernelHandle): Promise<DiskStatus> {
+export async function diskStatus(vmId: string, vm?: WorkerKernel): Promise<DiskStatus> {
   const sdk = await loadUnkernel();
-  const name = await activeDiskName();
+  const name = await activeDiskName(vmId);
   const [info, estimate, persistent] = await Promise.all([
     sdk.dataDiskInfo({ backend: 'opfs', name, bytes: true }),
     navigator.storage.estimate(),
     navigator.storage.persisted(),
   ]);
-  const attached = vm && 'disks' in vm ? (vm as WorkerKernel).disks[0] : undefined;
   return {
     exists: info.exists,
-    size: attached?.size ?? info.size,
+    size: vm?.disks[0]?.size ?? info.size,
     bytes: info.bytes,
     quota: estimate.quota,
     usage: estimate.usage,
@@ -53,31 +55,32 @@ function diskJob<Result extends Blob | number>(job: DiskJob): Promise<Result> {
   });
 }
 
-function withStoppedDisk<T>(task: () => Promise<T>) {
-  return navigator.locks.request(vmLockName, { ifAvailable: true }, (lock) => {
-    if (!lock) throw new Error('Stop Debian before changing the saved data disk.');
+export function withStoppedDisk<T>(vmId: string, task: () => Promise<T>) {
+  return navigator.locks.request(vmStorageName(vmId), { ifAvailable: true }, (lock) => {
+    if (!lock) throw new Error('The VM or one of its disk operations is still running.');
     return task();
   });
 }
 
-export async function exportDisk(vm?: KernelHandle) {
-  if (vm && 'exportDisk' in vm && (vm as WorkerKernel).disks[0]) {
+export async function exportDisk(vmId: string, vm?: WorkerKernel) {
+  if (vm?.disks[0]) {
     if (!(await vm.sync({ timeout: 10_000 }))) throw new Error('Debian could not confirm the disk was synced. Stop the VM and try again.');
     const sdk = await loadUnkernel();
-    return sdk.gzipBlob((await (vm as WorkerKernel).exportDisk(0)).parts);
+    return sdk.gzipBlob((await vm.exportDisk(0)).parts);
   }
-  return withStoppedDisk(async () => diskJob<Blob>({ type: 'export', name: await activeDiskName() }));
+  return withStoppedDisk(vmId, async () => diskJob<Blob>({ type: 'export', name: await activeDiskName(vmId) }));
 }
 
-export function importDisk(file: Blob) {
-  return withStoppedDisk(async () => {
+export function importDisk(vmId: string, file: Blob) {
+  return withStoppedDisk(vmId, async () => {
     const sdk = await loadUnkernel();
-    const original = await activeDiskName();
-    const name = original === dataDiskName ? alternateDiskName : dataDiskName;
+    const primary = vmStorageName(vmId);
+    const original = await activeDiskName(vmId);
+    const name = original === primary ? primary + '-import' : primary;
     await sdk.resetDataDisk({ backend: 'opfs', name });
     const capacity = await diskJob<number>({ type: 'import', name, file });
     const directory = await navigator.storage.getDirectory();
-    const handle = await directory.getFileHandle(diskPointerFile, { create: true });
+    const handle = await directory.getFileHandle(diskPointerFile(vmId), { create: true });
     const write = await handle.createWritable();
     try {
       await write.write(name);
@@ -91,9 +94,21 @@ export function importDisk(file: Blob) {
   });
 }
 
-export function resetDisk() {
-  return withStoppedDisk(async () => {
+export function resetDisk(vmId: string) {
+  return withStoppedDisk(vmId, async () => {
     const sdk = await loadUnkernel();
-    await sdk.resetDataDisk({ backend: 'opfs', name: await activeDiskName() });
+    await sdk.resetDataDisk({ backend: 'opfs', name: await activeDiskName(vmId) });
+  });
+}
+
+// The caller holds this VM's disk lock through the deletion.
+export async function deleteDisk(vmId: string) {
+  const sdk = await loadUnkernel();
+  const name = vmStorageName(vmId);
+  await sdk.resetDataDisk({ backend: 'opfs', name });
+  await sdk.resetDataDisk({ backend: 'opfs', name: name + '-import' });
+  const directory = await navigator.storage.getDirectory();
+  await directory.removeEntry(diskPointerFile(vmId)).catch((error: unknown) => {
+    if (!(error instanceof DOMException && error.name === 'NotFoundError')) throw error;
   });
 }

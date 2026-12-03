@@ -1,140 +1,174 @@
-import { useEffect, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
-import { OpenLauncherButton } from '@/components/open-launcher-button';
-import { VmSettingsFields, type SettingsSection } from '@/components/vm-settings-fields';
-import { allowLoginServer, loadVmConfiguration, prepareVmSettings, saveVmSettings, VmSettingsError, type VmSettings } from '@/lib/vm-settings';
+import {
+  Activity, ArrowDown, ArrowRight, ArrowUpRight, Cpu, HardDrive, Monitor, Network, PanelsTopLeft, Server, Usb, type LucideIcon,
+} from 'lucide-react';
+import { BrandLogo } from '@/components/brand-logo';
+import { OpenVmManagerButton } from '@/components/open-vm-manager-button';
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { unkernelRepository } from '@/lib/bundled-debian';
+import { useExtensionTheme, useGlobalPreferences } from '@/lib/use-settings';
 import '@/styles/global.css';
 
-const steps = [
-  { label: 'Compute', description: 'Choose the processors and memory Debian can use.', sections: ['cpu', 'memory'] },
-  { label: 'Storage', description: 'Choose a startup mode and space for your files.', sections: ['distro', 'storage'] },
-  { label: 'Network', description: 'Connect Debian to your tailnet, a Wisp server, or keep it offline.', sections: ['network'] },
-  { label: 'Devices', description: 'Configure the hardware available inside Debian.', sections: ['display', 'sound', 'serial', 'bluetooth', 'usb'] },
-  { label: 'Review', description: 'Confirm the configuration for your first boot.', sections: [] },
-] as const satisfies readonly { label: string; description: string; sections: readonly Exclude<SettingsSection, 'about'>[] }[];
-
-function machineSpecs(settings: VmSettings) {
-  return [
-    ['Boot source', { debian: 'Debian 13', safe: 'Debian safe mode', base: 'Recovery shell' }[settings.distro.boot]],
-    ['Processor', settings.cpu.cores ? settings.cpu.cores + (settings.cpu.cores === 1 ? ' vCPU' : ' vCPUs') : 'Auto'],
-    ['Memory', settings.memory.mib ? settings.memory.mib + ' MiB' : 'Auto'],
-    ['Data disk', settings.storage.enabled ? settings.storage.gib + ' GiB' : 'Off'],
-    ['Network', { offline: 'Offline', tailscale: 'Tailscale', wisp: 'Custom Wisp' }[settings.network.mode]],
-  ] as const;
+interface Feature {
+  title: string;
+  description: string;
+  icon: LucideIcon;
 }
 
-function Setup() {
-  const [settings, setSettings] = useState<VmSettings>();
-  const [step, setStep] = useState(0);
-  const [saving, setSaving] = useState(false);
-  const [complete, setComplete] = useState(false);
-  const [error, setError] = useState('');
-  const selected = steps[step]!;
-  const last = step === steps.length - 1;
+const browserLinuxFeatures = [
+  { icon: Server, title: 'Separate virtual machines', description: 'Give each Debian guest its own CPU allocation, RAM, settings, and data disk.' },
+  { icon: Monitor, title: 'Console and display', description: 'Open a Debian shell or the guest screen in its own Chrome tab.' },
+  { icon: Activity, title: 'Background sessions', description: 'VMs can keep running after you close their tabs while Chrome stays open.' },
+  { icon: HardDrive, title: 'Disks and saved sessions', description: 'Export a disk backup or suspend a VM to save its memory and running processes.' },
+] satisfies Feature[];
 
-  useEffect(() => {
-    void loadVmConfiguration().then(({ setupPending, settings: saved }) => {
-      if (setupPending) setSettings(saved);
-      else location.replace('./options.html');
-    }).catch(() => setError('Could not load first-run setup. Reload this tab to try again.'));
-  }, []);
+const runtimeFlow = [
+  { icon: PanelsTopLeft, title: 'Chrome extension views', description: 'Manage VMs in the side panel. Console and Display tabs connect to the same guest.' },
+  { icon: Activity, title: 'Background VM host', description: 'A hidden extension page supervises the workers independently of your visible tabs.' },
+  { icon: Cpu, title: 'Debian in a Web Worker', description: 'Unkernel boots the bundled Debian image. Chrome stores each VM’s disk and saved session in your profile.' },
+] satisfies Feature[];
 
-  function navigate(index: number) {
-    setStep(index);
-    setError('');
-    window.scrollTo(0, 0);
-  }
+const unkernelFeatures = [
+  { icon: Cpu, title: 'Linux in WebAssembly', description: 'Run ARM64 Linux programs through an emulator and JIT compiler backed by a real Linux kernel.' },
+  { icon: Monitor, title: 'Graphics and media', description: 'Use a virtual framebuffer and audio devices, with optional acceleration through browser APIs.' },
+  { icon: HardDrive, title: 'Persistent disks', description: 'Store ext4 disks and save snapshots that restore suspended guests.' },
+  { icon: Usb, title: 'Browser device access', description: 'Attach supported USB, serial, and Bluetooth Low Energy devices after granting Chrome access.' },
+] satisfies Feature[];
 
-  async function next(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!settings || saving) return;
-    setError('');
-    try {
-      const prepared = prepareVmSettings(settings);
-      if (!last) {
-        setSettings(prepared);
-        navigate(step + 1);
-        return;
-      }
-      setSaving(true);
-      await allowLoginServer(prepared.network);
-      await saveVmSettings(prepared, true);
-      setComplete(true);
-    } catch (failure) {
-      if (failure instanceof VmSettingsError) {
-        const index = steps.findIndex(({ sections }) => (sections as readonly string[]).includes(failure.section));
-        if (index >= 0) navigate(index);
-      }
-      setError(failure instanceof Error ? failure.message : 'Could not finish setup.');
-    } finally {
-      setSaving(false);
-    }
-  }
+function FeatureDetails({ icon: Icon, title, description }: Feature) {
+  return (
+    <>
+      <span className="grid size-9 shrink-0 place-items-center rounded-lg border bg-background">
+        <Icon className="size-4.5" aria-hidden="true" />
+      </span>
+      <div className="min-w-0">
+        <h3 className="text-sm font-semibold">{title}</h3>
+        <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{description}</p>
+      </div>
+    </>
+  );
+}
+
+function HowItWorks() {
+  return (
+    <section id="how-it-works" aria-labelledby="architecture-heading" tabIndex={-1} className="grid scroll-mt-6 gap-4">
+      <h2 id="architecture-heading" className="text-2xl font-semibold tracking-tight">How it works</h2>
+      <Card className="gap-0 overflow-hidden bg-surface py-0 shadow-none">
+        <ol aria-label="VM architecture" className="grid divide-y md:grid-cols-3 md:divide-x md:divide-y-0">
+          {runtimeFlow.map((stage, index) => (
+            <li key={stage.title} className="relative flex min-w-0 flex-col gap-3 px-5 py-5 sm:px-6">
+              <FeatureDetails {...stage} />
+              {index < runtimeFlow.length - 1 && (
+                <span aria-hidden="true" className="absolute top-6 -right-3.5 z-10 hidden size-7 place-items-center rounded-full border bg-background text-muted-foreground md:grid">
+                  <ArrowRight className="size-3.5" />
+                </span>
+              )}
+            </li>
+          ))}
+        </ol>
+        <div className="flex flex-col gap-3 border-t px-5 py-5 sm:px-6 md:flex-row md:items-start md:gap-6">
+          <div className="flex min-w-0 flex-1 items-start gap-3">
+            <Network className="mt-0.5 size-4.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <div className="min-w-0">
+              <h3 className="text-sm font-semibold">Optional network access</h3>
+              <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
+                New VMs start offline. To get online, open <strong className="font-medium text-foreground">Configure → Network</strong> and select
+                Tailscale with an approved exit node or enter a Wisp server. Sign in to Tailscale from the manager after starting Debian.
+              </p>
+            </div>
+          </div>
+          <Button asChild variant="outline" size="sm" className="self-start">
+            <a href="https://tailscale.com/docs/features/exit-nodes/configure" target="_blank" rel="noreferrer">
+              Tailscale exit node guide<ArrowUpRight aria-hidden="true" />
+            </a>
+          </Button>
+        </div>
+      </Card>
+    </section>
+  );
+}
+
+function UnkernelFeatures() {
+  return (
+    <section aria-labelledby="unkernel-heading" className="grid gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 id="unkernel-heading" className="text-2xl font-semibold tracking-tight">Powered by Unkernel</h2>
+        <Button asChild variant="outline" size="sm">
+          <a href={unkernelRepository} target="_blank" rel="noreferrer">Unkernel on GitHub<ArrowUpRight aria-hidden="true" /></a>
+        </Button>
+      </div>
+      <Card className="gap-0 bg-surface p-5 shadow-none sm:p-6">
+        <ul className="grid gap-x-8 gap-y-6 sm:grid-cols-2">
+          {unkernelFeatures.map((feature) => (
+            <li key={feature.title} className="flex items-start gap-3">
+              <FeatureDetails {...feature} />
+            </li>
+          ))}
+        </ul>
+      </Card>
+    </section>
+  );
+}
+
+function Welcome() {
+  const preferences = useGlobalPreferences();
+  useExtensionTheme(preferences.appearance.theme);
 
   return (
-    <main className="setup-layout min-h-dvh">
-      <aside className="setup-aside border-line bg-surface">
-        <div className="setup-rail mx-auto max-w-96">
-          <h1 className="text-3xl font-semibold tracking-tight">{complete ? 'Debian is ready' : 'Set up Debian'}</h1>
-          {settings && (
-            <div className="vm-blueprint mt-5 overflow-hidden rounded-2xl border border-line">
-              <div className="blueprint-grid flex min-h-31 items-center justify-center border-b border-line">
-                <div className="vm-icon vm-icon-large size-18" aria-hidden="true"><span /></div>
-              </div>
-              <dl className="grid gap-2 px-4 py-4">
-                {machineSpecs(settings).map(([label, value]) => (
-                  <div key={label} className="flex justify-between gap-3 text-xs"><dt className="text-muted">{label}</dt><dd className="text-right font-mono">{value}</dd></div>
-                ))}
-              </dl>
-            </div>
-          )}
-          {!complete && (
-            <ol aria-label="Setup progress" className="setup-steps mt-5">
-              {steps.map(({ label }, index) => (
-                <li key={label}>
-                  <button type="button" disabled={index > step || saving} aria-current={index === step ? 'step' : undefined}
-                    onClick={() => navigate(index)} className="setup-step">
-                    <span className="setup-step-number">{index + 1}</span><span>{label}</span>
-                  </button>
-                </li>
-              ))}
-            </ol>
-          )}
+    <main className="mx-auto w-full max-w-6xl px-5 pb-12 sm:px-8 sm:pb-16 lg:px-12">
+      <section aria-labelledby="welcome-heading"
+        className="grid items-center gap-7 border-b py-8 sm:py-12 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] lg:gap-12 lg:py-16">
+        <div>
+          <div className="mb-4 flex items-center gap-2.5">
+            <BrandLogo className="size-10 border" />
+            <span className="text-sm font-semibold">BrowserLinux</span>
+          </div>
+          <h1 id="welcome-heading" className="max-w-[15ch] text-4xl font-semibold tracking-tight sm:text-5xl lg:text-6xl">
+            Run Debian in Chrome
+          </h1>
+          <p className="mt-4 max-w-lg text-base leading-relaxed text-muted-foreground">
+            Create and manage Debian 13 ARM64 virtual machines on your device with the bundled Unkernel runtime.
+          </p>
+          <div className="mt-6 flex flex-wrap items-center gap-2.5">
+            <OpenVmManagerButton variant="default" />
+            <Button asChild variant="outline">
+              <a href="#how-it-works">How it works<ArrowDown aria-hidden="true" /></a>
+            </Button>
+          </div>
         </div>
-      </aside>
-      <div className="min-w-0 px-5 py-7 md:px-9 md:py-10 lg:px-14">
-        <div className="mx-auto max-w-3xl">
-          {complete ? (
-            <div className="grid gap-5">
-              <p className="max-w-md text-sm leading-relaxed text-muted">Your VM configuration is saved. Open the launcher to use Debian.</p>
-              <div><OpenLauncherButton className="button-primary" /></div>
-            </div>
-          ) : settings ? (
-            <form onSubmit={next}>
-              <h2 className="text-3xl font-semibold tracking-tight sm:text-4xl">{selected.label}</h2>
-              <p className="mt-2 mb-6 text-sm text-muted">{selected.description}</p>
-              <fieldset disabled={saving} className="grid min-w-0 gap-4">
-                {last ? (
-                  <div className="rounded-xl border border-line bg-surface px-5 py-4">
-                    <dl className="grid gap-3 text-sm">
-                      {machineSpecs(settings).map(([label, value]) => <div className="flex justify-between gap-4" key={label}><dt className="text-muted">{label}</dt><dd className="font-mono">{value}</dd></div>)}
-                      <div className="flex justify-between gap-4"><dt className="text-muted">Sound playback</dt><dd className="font-mono">{settings.sound.playback ? 'On' : 'Off'}</dd></div>
-                      <div className="flex justify-between gap-4"><dt className="text-muted">Microphone / Camera</dt><dd className="font-mono">{settings.sound.microphone ? 'On' : 'Off'} / {settings.sound.camera ? 'On' : 'Off'}</dd></div>
-                    </dl>
-                  </div>
-                ) : selected.sections.map((section) => <VmSettingsFields key={section} section={section} settings={settings} onChange={(value) => { setSettings(value); setError(''); }} />)}
-                <div className="sticky bottom-0 flex justify-between gap-3 border-t border-line bg-canvas py-4">
-                  <button type="button" className="button" disabled={step === 0} onClick={() => navigate(step - 1)}>Back</button>
-                  <button type="submit" className="button button-primary">{last ? (saving ? 'Saving…' : 'Finish setup') : 'Continue'}</button>
-                </div>
-              </fieldset>
-              {error && <p role="alert" className="mt-3 text-sm">{error}</p>}
-            </form>
-          ) : <p role={error ? 'alert' : 'status'} className="text-sm text-muted">{error || 'Loading setup…'}</p>}
-        </div>
+        <Card className="gap-4 bg-surface p-5 shadow-none sm:p-6">
+          <h2 className="text-base font-semibold">Start your first VM</h2>
+          <ol className="ml-5 list-decimal space-y-3 text-sm leading-relaxed text-muted-foreground marker:font-mono">
+            <li className="pl-1">
+              Choose <strong className="font-medium text-foreground">Create VM</strong> in the side panel and review the machine’s CPU, memory, and storage.
+            </li>
+            <li className="pl-1">
+              Click <strong className="font-medium text-foreground">Start</strong>, then open <strong className="font-medium text-foreground">Console</strong> for a
+              shell or <strong className="font-medium text-foreground">Display</strong> for the guest screen.
+            </li>
+          </ol>
+        </Card>
+      </section>
+
+      <div className="grid gap-9 pt-8 sm:gap-11 sm:pt-10">
+        <section aria-labelledby="features-heading" className="grid gap-4">
+          <h2 id="features-heading" className="text-2xl font-semibold tracking-tight">BrowserLinux features</h2>
+          <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {browserLinuxFeatures.map((feature) => (
+              <li key={feature.title}>
+                <Card className="h-full gap-3 bg-surface p-4 shadow-none sm:p-5">
+                  <FeatureDetails {...feature} />
+                </Card>
+              </li>
+            ))}
+          </ul>
+        </section>
+        <HowItWorks />
+        <UnkernelFeatures />
       </div>
     </main>
   );
 }
 
-createRoot(document.getElementById('root')!).render(<Setup />);
+createRoot(document.getElementById('root')!).render(<Welcome />);

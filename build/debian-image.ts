@@ -7,7 +7,7 @@ import { pipeline } from 'node:stream/promises';
 import type { ReadableStream as NodeReadableStream } from 'node:stream/web';
 import { fileURLToPath } from 'node:url';
 import unkernel from 'unkernel/package.json' with { type: 'json' };
-import { bundledDebian } from '../lib/bundled-debian';
+import { bundledDebian, unkernelRepository } from '../lib/bundled-debian';
 
 const cachedImagePath = fileURLToPath(new URL('../.cache/browserlinux/debian.erofs', import.meta.url));
 
@@ -25,7 +25,7 @@ export async function prepareDebianImage() {
   }
   if (await matchesRelease(cachedImagePath)) return cachedImagePath;
 
-  const url = `https://github.com/pithings/unkernel/releases/download/v${bundledDebian.release}/debian.erofs`;
+  const url = `${unkernelRepository}/releases/download/v${bundledDebian.release}/debian.erofs`;
   await mkdir(dirname(cachedImagePath), { recursive: true });
   const temporary = `${cachedImagePath}.${randomUUID()}.tmp`;
   try {

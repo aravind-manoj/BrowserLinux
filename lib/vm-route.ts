@@ -1,5 +1,8 @@
 import { browser } from 'wxt/browser';
-import { legacyVmId } from './vm-id';
+import { isVmId } from './vm-id';
+
+export const imageSettingsPath = '/options.html#images';
+export const startConsoleHash = '#start';
 
 const vmPages = ['/console.html', '/display.html', '/preview.html', '/machine.html'] as const;
 export type VmPage = (typeof vmPages)[number];
@@ -9,7 +12,8 @@ export function isVmPage(path: string): path is VmPage {
 }
 
 export function vmPageId(url = new URL(location.href)) {
-  return url.searchParams.get('vm') ?? legacyVmId;
+  const vmId = url.searchParams.get('vm');
+  return isVmId(vmId) ? vmId : undefined;
 }
 
 export function vmPageUrl(page: VmPage, vmId: string, params: Record<string, string> = {}) {

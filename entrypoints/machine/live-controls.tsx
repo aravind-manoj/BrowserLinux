@@ -5,7 +5,7 @@ import { SettingsGroup } from '@/components/settings-controls';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import type { SettingsSection } from '@/components/vm-settings-fields';
-import { bundledDebian, bundledUnkernelRelease } from '@/lib/bundled-debian';
+import { unkernelReleaseUrl, unkernelVersion } from '@/lib/unkernel-release';
 import { vmPageUrl } from '@/lib/vm-route';
 import { tailnetLoginUrl, type VmSettings } from '@/lib/vm-settings';
 import { Actions, useVmAction, type LiveControlProps } from './control-actions';
@@ -28,7 +28,7 @@ function NetworkControls({ connection, vm, vmId, report }: VmControlProps) {
             <ConfirmAction
               trigger={<Button type="button" size="sm" variant="outline" disabled={busy || vm.tailscale.state !== 'running'}>Sign out</Button>}
               title="Sign out of Tailscale?"
-              description="Debian will disconnect from its tailnet and exit node."
+              description="The VM will disconnect from its tailnet and exit node."
               confirmLabel="Sign out"
               onConfirm={() => void perform(async () => { await connection?.request({ type: 'tailscale-logout' }); })}
             />
@@ -37,7 +37,7 @@ function NetworkControls({ connection, vm, vmId, report }: VmControlProps) {
       )}
       <SettingsGroup title="Guest web server">
         <div className="grid gap-2 px-4 py-3.5 sm:px-5">
-          <p className="text-xs leading-relaxed text-muted-foreground">Preview a server listening in Debian, such as python3 -m http.server 8000.</p>
+          <p className="text-xs leading-relaxed text-muted-foreground">Preview a web server running inside the VM.</p>
           <div className="flex items-center gap-2">
             <Input aria-label="Guest server port" type="number" min={1} max={65535} value={Number.isNaN(port) ? '' : port} className="max-w-27 font-mono" onChange={(event) => setPort(event.target.valueAsNumber)} />
             <Button type="button" variant="outline" disabled={!Number.isInteger(port) || port < 1 || port > 65535}
@@ -92,15 +92,15 @@ function SessionControls({ connection, vm, vmId, report }: VmControlProps) {
   );
 }
 
-function Diagnostics({ connection, vm, vmId, report }: VmControlProps) {
+function Diagnostics({ connection, vm, vmId, imageName, report }: VmControlProps & { imageName: string }) {
   const [data, setData] = useState<{ log: string; cmdline?: string }>();
   const { busy, perform } = useVmAction(report);
   return (
     <>
-      <SettingsGroup title="Bundled system">
+      <SettingsGroup title="Guest system">
         <dl className="grid gap-3 px-4 py-4 text-sm sm:px-5">
-          <div className="flex justify-between gap-4"><dt>Guest</dt><dd className="text-muted-foreground">Debian 13 · ARM64</dd></div>
-          <div className="flex flex-wrap justify-between gap-4"><dt>Runtime</dt><dd><Button asChild variant="link" size="sm" className="h-auto p-0"><a href={bundledUnkernelRelease} target="_blank" rel="noreferrer">Unkernel {bundledDebian.release}</a></Button></dd></div>
+          <div className="flex justify-between gap-4"><dt>Image</dt><dd className="text-muted-foreground">{imageName} · ARM64</dd></div>
+          <div className="flex flex-wrap justify-between gap-4"><dt>Runtime</dt><dd><Button asChild variant="link" size="sm" className="h-auto p-0"><a href={unkernelReleaseUrl} target="_blank" rel="noreferrer">Unkernel {unkernelVersion}</a></Button></dd></div>
           <div className="flex justify-between gap-4"><dt>Transport</dt><dd className="text-muted-foreground">{vm.hardware?.transport ?? 'VM stopped'}</dd></div>
         </dl>
       </SettingsGroup>
@@ -118,9 +118,14 @@ function Diagnostics({ connection, vm, vmId, report }: VmControlProps) {
   );
 }
 
-export function LiveControls({ section, settings, ...props }: VmControlProps & { section: SettingsSection; settings: VmSettings; vmName: string }) {
+export function LiveControls({ section, settings, vmName, imageName, ...props }: VmControlProps & {
+  section: SettingsSection;
+  settings: VmSettings;
+  vmName: string;
+  imageName: string;
+}) {
   switch (section) {
-    case 'storage': return <StorageControls {...props} />;
+    case 'storage': return <StorageControls vmName={vmName} {...props} />;
     case 'serial': case 'usb': case 'bluetooth': return <PeripheralControls key={section} kind={section} settings={settings} {...props} />;
     case 'network': return <NetworkControls {...props} />;
     case 'sound': return <MediaControls {...props} />;
@@ -130,7 +135,7 @@ export function LiveControls({ section, settings, ...props }: VmControlProps & {
         <Actions><Button type="button" variant="outline" size="sm" onClick={() => void browser.tabs.create({ url: vmPageUrl('/display.html', props.vmId) })}>Open display</Button></Actions>
       </SettingsGroup>
     );
-    case 'about': return <Diagnostics {...props} />;
+    case 'about': return <Diagnostics imageName={imageName} {...props} />;
     default: return null;
   }
 }

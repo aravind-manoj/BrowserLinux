@@ -77,7 +77,7 @@ export function StorageControls({ connection, vm, vmName, report }: LiveControlP
         <ConfirmAction
           trigger={<Button type="button" size="sm" variant="outline" disabled={!connection || busy || !canReplaceDisk || !disk?.exists}>Reset disk</Button>}
           title="Reset the data disk?"
-          description="This permanently deletes the Debian data disk and all files saved on it."
+          description="This permanently deletes the VM’s data disk and all files saved on it."
           confirmLabel="Reset disk"
           onConfirm={() => void perform(async () => {
             await connection?.request({ type: 'disk-reset' });

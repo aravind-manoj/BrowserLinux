@@ -12,7 +12,7 @@ import { Input } from '@/components/ui/input';
 import { VmStatus } from '@/components/vm-status';
 import { useExtensionTheme, useGlobalPreferences, useVmCatalog, useVmShortcuts } from '@/lib/use-settings';
 import { errorMessage, type VmState } from '@/lib/vm-protocol';
-import { formatRam } from '@/lib/vm-settings';
+import { formatRam, vmImageLabel } from '@/lib/vm-settings';
 import { useVmView } from '@/lib/use-vm-view';
 import { VmControls } from './vm-controls';
 import '@/styles/global.css';
@@ -70,7 +70,7 @@ function SidePanel() {
               </span>
               <span className="min-w-0 whitespace-normal">
                 <span className="block text-base leading-tight font-semibold">Create VM</span>
-                <span className="mt-1 block text-xs leading-snug font-normal text-primary-foreground/90">Set up a new Debian machine</span>
+                <span className="mt-1 block text-xs leading-snug font-normal text-primary-foreground/90">Set up a new Linux machine</span>
               </span>
               <ArrowUpRight aria-hidden="true" className="self-start motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5 motion-safe:group-hover:-translate-y-0.5" />
             </Button>
@@ -82,7 +82,7 @@ function SidePanel() {
                 onChange={(event) => {
                   setQuery(event.target.value);
                   resultsRef.current?.scrollTo(0, 0);
-                }} className="bg-surface pl-9" />
+                }} className="bg-surface pl-9 text-sm" />
             </div>
           </div>
         </div>
@@ -96,7 +96,7 @@ function SidePanel() {
               <Card className="items-center gap-2 border-dashed bg-surface px-4 py-7 text-center shadow-none">
                 {search ? <Search className="size-5 text-muted-foreground" aria-hidden="true" /> : <Server className="size-5 text-primary" aria-hidden="true" />}
                 <p className="text-sm font-medium">{search ? 'No matching virtual machines' : 'No virtual machines yet'}</p>
-                <p className="text-xs text-muted-foreground">{search ? 'Try a different machine name.' : 'Create a VM to get started with Debian.'}</p>
+                <p className="text-xs text-muted-foreground">{search ? 'Try a different machine name.' : 'Choose a Linux image to create your first VM.'}</p>
               </Card>
             )}
             {visible.length > 0 && <ul aria-labelledby="machine-list-title" className="grid gap-3">
@@ -105,6 +105,7 @@ function SidePanel() {
                 const allocation = state.phase === 'running' ? state.hardware : undefined;
                 const cpus = allocation?.cpus ?? machine.settings.cpu.cores;
                 const ram = allocation?.memoryMiB ?? machine.settings.memory.mib;
+                const imageName = vmImageLabel(allocation?.image ?? machine.settings.image);
                 const title = 'machine-' + machine.id;
                 return (
                   <li key={machine.id} className="min-w-0">
@@ -113,8 +114,9 @@ function SidePanel() {
                         <div className="relative flex items-center gap-2 px-3 py-3" title={machine.name}>
                           <div className="min-w-0 flex-1">
                             <h2 id={title} className="truncate text-sm leading-tight font-semibold">{machine.name}</h2>
-                            <div className="mt-0.5 flex flex-wrap items-center justify-between gap-x-2">
-                              <p className="font-mono text-[11px] text-muted-foreground">{cpus} {cpus === 1 ? 'vCPU' : 'vCPUs'} · {formatRam(ram)}</p>
+                            <div className="mt-0.5 flex flex-wrap items-baseline gap-x-2 text-[11px] text-muted-foreground">
+                              <p>{imageName}</p>
+                              <p className="font-mono">{cpus} {cpus === 1 ? 'vCPU' : 'vCPUs'} · {formatRam(ram)}</p>
                             </div>
                           </div>
                           <VmStatus phase={state.phase} deleting={machine.deleting} />

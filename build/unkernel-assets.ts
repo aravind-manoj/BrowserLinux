@@ -1,11 +1,16 @@
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
+import unkernel from 'unkernel/package.json' with { type: 'json' };
+import { unkernelVersion } from '../lib/unkernel-release';
 
 const require = createRequire(import.meta.url);
 const packageDirectory = dirname(require.resolve('unkernel/package.json'));
 
 export async function prepareUnkernelAssets() {
+  if (unkernel.version !== unkernelVersion) {
+    throw new Error('Update the pinned images and checksums for this version of Unkernel.');
+  }
   const prefix = 'linux/unkernel/';
   const dist = join(packageDirectory, 'dist');
   const workers = new Map<string, string>();

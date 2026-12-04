@@ -111,10 +111,10 @@ export function PeripheralControls({ connection, vm, report, kind, settings }: L
         <Button type="button" variant="outline" size="sm" disabled={!canConnect || busy || (kind !== 'bluetooth' && slots.every((item) => item.attached))} onClick={connectDevice}>
           {kind === 'bluetooth' ? 'Pair device…' : 'Connect device…'}
         </Button>
-        <span className="text-xs text-muted-foreground">{blocker || (!running ? 'Start Debian to connect devices.' : !active ? 'Enable the controller and restart Debian.' : '')}</span>
+        <span className="text-xs text-muted-foreground">{blocker || (!running ? 'Start the VM to connect devices.' : !active ? 'Enable the controller and restart the VM.' : '')}</span>
       </Actions>
       {kind === 'bluetooth' && !!sdk?.webBluetooth() && !sdk.webBluetooth()?.getDevices && (
-        <p className="px-4 py-3 text-xs text-muted-foreground sm:px-5">Keep this Settings tab open while Debian uses the Bluetooth connection.</p>
+        <p className="px-4 py-3 text-xs text-muted-foreground sm:px-5">Keep this Settings tab open while the VM uses the Bluetooth connection.</p>
       )}
     </SettingsGroup>
   );

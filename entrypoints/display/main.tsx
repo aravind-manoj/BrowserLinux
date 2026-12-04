@@ -8,9 +8,7 @@ import { vmPageId } from '@/lib/vm-route';
 import { errorMessage, type DisplayInput, type VmState } from '@/lib/vm-protocol';
 import '@/styles/global.css';
 
-const vmId = vmPageId();
-
-function Display() {
+function Display({ vmId }: { vmId: string }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [vm, setVm] = useState<VmState>({ phase: 'idle' });
   const [painted, setPainted] = useState(false);
@@ -99,12 +97,12 @@ function Display() {
 
   const notice = error || vm.error || message;
   const label = notice || (vm.phase !== 'running' ? 'The VM is not running.' :
-    available ? 'Waiting for a Debian program to draw to the display.' : 'Enable the framebuffer or virtio GPU in Settings.');
+    available ? 'Waiting for a guest program to draw to the display.' : 'Enable the framebuffer or virtio GPU in Settings.');
 
   return (
     <main className="grid min-h-dvh place-items-center bg-background">
       <canvas
-        aria-label="Debian screen"
+        aria-label="Guest screen"
         className={painted ? 'max-h-dvh max-w-full object-contain' : 'hidden'}
         ref={canvas} tabIndex={0}
         onBlur={() => send({ action: 'release' })}
@@ -126,4 +124,7 @@ function Display() {
 }
 
 document.title = 'Guest display · BrowserLinux';
-createRoot(document.getElementById('root')!).render(<Display />);
+const vmId = vmPageId();
+createRoot(document.getElementById('root')!).render(vmId
+  ? <Display vmId={vmId} />
+  : <PageNotice error message="Open the display for a specific VM from the VM manager." />);

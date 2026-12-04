@@ -1,10 +1,9 @@
 import { useState, type FormEvent } from 'react';
-import { ArrowLeft, ArrowRight, Check, SlidersHorizontal, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, Play, SlidersHorizontal, X } from 'lucide-react';
 import { Dialog } from 'radix-ui';
 import { createVm, vmName, vmNameLength, type VmRecord } from '@/lib/vm-catalog';
-import { vmPageUrl } from '@/lib/vm-route';
-import { allowLoginServer, formatRam, mergeVmSettings, prepareVmSettings, VmSettingsError, type VmSettings } from '@/lib/vm-settings';
-import { OpenVmManagerButton } from './open-vm-manager-button';
+import { startConsoleHash, vmPageUrl } from '@/lib/vm-route';
+import { allowLoginServer, createVmSettings, formatRam, loadBootImage, prepareVmSettings, vmImageLabel, VmSettingsError, type VmSettings } from '@/lib/vm-settings';
 import { BrandLogo } from './brand-logo';
 import { Alert, AlertDescription } from './ui/alert';
 import { Button } from './ui/button';
@@ -15,16 +14,17 @@ import { SettingRow, SettingsGroup, SettingsMenuButton } from './settings-contro
 import { VmSettingsFields, type SettingsSection } from './vm-settings-fields';
 
 const steps = [
-  { label: 'Compute', description: 'Choose the processors and memory Debian can use.', sections: ['compute'] },
-  { label: 'Storage', description: 'Choose a startup mode and space for your files.', sections: ['distro', 'storage'] },
-  { label: 'Network', description: 'Connect Debian to your tailnet, a Wisp server, or keep it offline.', sections: ['network'] },
-  { label: 'Devices', description: 'Configure the hardware available inside Debian.', sections: ['display', 'sound', 'serial', 'bluetooth', 'usb'] },
+  { label: 'Compute', description: 'Choose the processors and memory the VM can use.', sections: ['compute'] },
+  { label: 'Image', description: 'Choose a Linux image and startup mode.', sections: ['image'] },
+  { label: 'Storage', description: 'Choose space for your files.', sections: ['storage'] },
+  { label: 'Network', description: 'Connect the guest to your tailnet or a Wisp server, or keep it offline.', sections: ['network'] },
+  { label: 'Devices', description: 'Configure the hardware available to the guest.', sections: ['display', 'sound', 'serial', 'bluetooth', 'usb'] },
   { label: 'Review', description: 'Confirm the configuration for your first boot.', sections: [] },
-] as const satisfies readonly { label: string; description: string; sections: readonly Exclude<SettingsSection, 'about'>[] }[];
+] as const satisfies readonly { label: string; description: string; sections: readonly Exclude<SettingsSection, 'about' | 'general'>[] }[];
 
 function machineSpecs(settings: VmSettings) {
   return [
-    ['Boot source', { debian: 'Debian 13', safe: 'Debian safe mode', base: 'Recovery shell' }[settings.distro.boot]],
+    ['Image', vmImageLabel(settings.image) + (settings.image.boot === 'safe' ? ' · Safe mode' : '')],
     ['Processor', settings.cpu.cores + (settings.cpu.cores === 1 ? ' vCPU' : ' vCPUs')],
     ['Memory', formatRam(settings.memory.mib)],
     ['Data disk', settings.storage.enabled ? settings.storage.gib + ' GiB' : 'Off'],
@@ -49,7 +49,9 @@ function VmCreatedDialog({ machine }: { machine: VmRecord }) {
             <Button asChild variant="outline">
               <a href={vmPageUrl('/machine.html', machine.id)}><SlidersHorizontal aria-hidden="true" />Configure VM</a>
             </Button>
-            <OpenVmManagerButton variant="default" />
+            <Button asChild>
+              <a href={vmPageUrl('/console.html', machine.id) + startConsoleHash}><Play aria-hidden="true" />Start Now</a>
+            </Button>
           </div>
           <Dialog.Close asChild>
             <Button type="button" variant="ghost" size="icon-sm" aria-label="Close" className="absolute top-3 right-3 text-muted-foreground">
@@ -64,7 +66,7 @@ function VmCreatedDialog({ machine }: { machine: VmRecord }) {
 
 export function VmWizard({ initialName }: { initialName: string }) {
   const [name, setName] = useState(initialName);
-  const [settings, setSettings] = useState(() => mergeVmSettings({ network: { hostname: `browserlinux-${crypto.randomUUID().slice(0, 8)}` } }));
+  const [settings, setSettings] = useState(createVmSettings);
   const [step, setStep] = useState(0);
   const [saving, setSaving] = useState(false);
   const [created, setCreated] = useState<VmRecord>();
@@ -81,18 +83,19 @@ export function VmWizard({ initialName }: { initialName: string }) {
   async function next(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (saving || created) return;
+    setSaving(true);
     setError('');
     try {
+      if (step === 0) vmName(name);
       const prepared = prepareVmSettings(settings);
-      const savedName = vmName(name);
+      if (last) await allowLoginServer(prepared.network);
+      if (last || selected.sections.some((section) => section === 'image')) await loadBootImage(prepared.image);
       if (!last) {
         setSettings(prepared);
         navigate(step + 1);
         return;
       }
-      setSaving(true);
-      await allowLoginServer(prepared.network);
-      setCreated(await createVm(savedName, prepared));
+      setCreated(await createVm(name, prepared));
     } catch (failure) {
       if (failure instanceof VmSettingsError) {
         const index = steps.findIndex(({ sections }) => (sections as readonly string[]).includes(failure.section));

@@ -1,3 +1,5 @@
+import { browser } from 'wxt/browser';
+
 export interface GlobalSettings {
   appearance: { theme: 'dark' | 'light' | 'system' };
   terminal: { fontSize: number; theme: 'auto' | 'dark' | 'light' };
@@ -14,16 +16,13 @@ export const defaultGlobalSettings: GlobalSettings = {
   resources: { maxRunning: 2, maxCpus: 0, maxMemoryMiB: 0 },
 };
 
-export type StoredGlobalSettings = { [Section in keyof GlobalSettings]?: Partial<GlobalSettings[Section]> };
+export const globalSettingsKey = 'globalSettings';
 
-export function mergeGlobalSettings(current?: StoredGlobalSettings): GlobalSettings {
-  const { theme } = { ...defaultGlobalSettings.appearance, ...current?.appearance };
-  const { fontSize, theme: terminalTheme } = { ...defaultGlobalSettings.terminal, ...current?.terminal };
-  return {
-    appearance: { theme },
-    terminal: { fontSize, theme: terminalTheme },
-    keyboard: { ...defaultGlobalSettings.keyboard, ...current?.keyboard },
-    startup: { ...defaultGlobalSettings.startup, ...current?.startup },
-    resources: { ...defaultGlobalSettings.resources, ...current?.resources },
-  };
+export async function loadGlobalSettings(): Promise<GlobalSettings> {
+  const saved = (await browser.storage.local.get(globalSettingsKey))[globalSettingsKey] as GlobalSettings | undefined;
+  return saved ?? defaultGlobalSettings;
+}
+
+export function saveGlobalSettings(settings: GlobalSettings) {
+  return browser.storage.local.set({ [globalSettingsKey]: settings });
 }

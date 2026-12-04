@@ -4,7 +4,7 @@ import { BrandLogo } from '@/components/brand-logo';
 import { SettingsGroup } from '@/components/settings-controls';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { bundledDebian, bundledUnkernelRelease } from '@/lib/bundled-debian';
+import { unkernelReleaseUrl, unkernelVersion, vmImageIds, vmImages } from '@/lib/unkernel-release';
 
 const repository = 'https://github.com/aravind-manoj/BrowserLinux';
 
@@ -46,18 +46,16 @@ export function AboutSettings() {
           </Button>
         </div>
       </SettingsGroup>
-      <SettingsGroup title="Bundled software">
+      <SettingsGroup title="Linux runtime">
         <dl className="grid gap-3 px-4 py-4 text-sm sm:px-5">
           <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-            <dt>Guest OS</dt>
-            <dd><Button asChild variant="link" className="h-auto p-0 font-normal">
-              <a href="https://www.debian.org/" target="_blank" rel="noreferrer">Debian 13 · ARM64<ArrowUpRight aria-hidden="true" /></a>
-            </Button></dd>
+            <dt>Available images (ARM64)</dt>
+            <dd className="text-muted-foreground">{vmImageIds.map((id) => vmImages[id].name).join(', ')}</dd>
           </div>
           <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
             <dt>Runtime</dt>
             <dd><Button asChild variant="link" className="h-auto p-0 font-normal">
-              <a href={bundledUnkernelRelease} target="_blank" rel="noreferrer">Unkernel {bundledDebian.release}<ArrowUpRight aria-hidden="true" /></a>
+              <a href={unkernelReleaseUrl} target="_blank" rel="noreferrer">Unkernel {unkernelVersion}<ArrowUpRight aria-hidden="true" /></a>
             </Button></dd>
           </div>
         </dl>

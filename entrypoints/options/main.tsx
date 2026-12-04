@@ -1,22 +1,23 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Gauge, Info, Keyboard, Palette, Power } from 'lucide-react';
+import { Disc3, Gauge, Info, Keyboard, Palette, Power } from 'lucide-react';
 import { BrandLogo } from '@/components/brand-logo';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { OpenVmManagerButton } from '@/components/open-vm-manager-button';
 import { CountSelect, SettingRow, SettingsGroup, SettingsMenuButton, Toggle } from '@/components/settings-controls';
-import { defaultGlobalSettings, type GlobalSettings } from '@/lib/global-settings';
+import { defaultGlobalSettings, loadGlobalSettings, saveGlobalSettings, type GlobalSettings } from '@/lib/global-settings';
 import { useExtensionTheme, useVmShortcuts } from '@/lib/use-settings';
 import { cn } from '@/lib/utils';
-import { loadGlobalSettings, saveGlobalSettings } from '@/lib/vm-catalog';
 import { errorMessage } from '@/lib/vm-protocol';
 import { AboutSettings } from './about';
+import { ImageSettings } from './image-settings';
 import '@/styles/global.css';
 
 const categories = [
   { id: 'appearance', label: 'Appearance', icon: Palette, description: 'Choose the extension theme and console appearance.' },
+  { id: 'images', label: 'Images', icon: Disc3, description: 'Download Linux images from Unkernel releases and store them for VMs to share.' },
   { id: 'resources', label: 'Resources', icon: Gauge, description: 'Set the combined resource budget for active virtual machines.' },
   { id: 'startup', label: 'Startup', icon: Power, description: 'Choose what opens when a virtual machine starts.' },
   { id: 'keyboard', label: 'Keyboard', icon: Keyboard, description: 'Manage shortcuts for BrowserLinux pages.' },
@@ -101,7 +102,14 @@ function Options() {
             <h2 className="text-3xl font-semibold tracking-tight md:text-4xl">{selected.label}</h2>
             <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{selected.description}</p>
           </div>
-          {category === 'about' ? <AboutSettings /> : <form onSubmit={save} className="flex flex-1 flex-col">
+          {category === 'about' && <AboutSettings />}
+          {category === 'images' && <>
+            <ImageSettings />
+            <footer className="sticky bottom-0 mt-auto flex justify-end border-t border-border bg-background py-3">
+              <OpenVmManagerButton />
+            </footer>
+          </>}
+          {category !== 'about' && category !== 'images' && <form onSubmit={save} className="flex flex-1 flex-col">
             <fieldset disabled={!saved || saving} className="grid min-w-0 gap-4 pb-6 disabled:opacity-70">
               {category === 'appearance' && <>
                 <SettingsGroup title="Workspace">

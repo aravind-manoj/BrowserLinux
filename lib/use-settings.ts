@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { browser } from 'wxt/browser';
-import { defaultGlobalSettings, type GlobalSettings } from './global-settings';
+import { defaultGlobalSettings, globalSettingsKey, loadGlobalSettings, type GlobalSettings } from './global-settings';
 import { extensionIcons, type ColorScheme } from './extension-icons';
-import { globalSettingsKey, loadGlobalSettings, loadVmCatalog, vmCatalogKey } from './vm-catalog';
+import { loadVmCatalog, vmCatalogKey } from './vm-catalog';
 import { errorMessage } from './vm-protocol';
 import { vmPageUrl, type VmPage } from './vm-route';
 

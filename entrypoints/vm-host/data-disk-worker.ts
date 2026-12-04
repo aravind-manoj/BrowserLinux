@@ -15,7 +15,7 @@ async function run({ data: job }: MessageEvent<DiskJob>) {
     return (await sdk.importDataDisk(await job.file.arrayBuffer(), options)).size;
   }
   const info = await sdk.dataDiskInfo(options);
-  if (!info.complete) throw new Error('Start Debian once to create its data disk.');
+  if (!info.complete) throw new Error('Start the VM once to create its data disk.');
   const response = await fetch(sdk.bundledKernelUrl);
   const module = await WebAssembly.compileStreaming(response);
   const template = WebAssembly.Module.customSections(module, 'unkernel.datadisk')[0];

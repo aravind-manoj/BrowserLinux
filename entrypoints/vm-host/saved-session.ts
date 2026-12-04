@@ -1,11 +1,11 @@
 import type { KernelSnapshot } from 'unkernel/web';
-import { bundledDebianStamp } from '@/lib/bundled-debian';
+import { vmImageStamp } from '@/lib/unkernel-release';
 import { loadUnkernel } from '@/lib/unkernel';
-import { legacySnapshotName, legacyVmId, vmStorageName } from '@/lib/vm-id';
+import { vmStorageName } from '@/lib/vm-id';
 import type { VmSettings } from '@/lib/vm-settings';
 
 function sessionFileName(vmId: string) {
-  return vmId === legacyVmId ? legacySnapshotName : vmStorageName(vmId) + '-session.snapshot';
+  return vmStorageName(vmId) + '-session.snapshot';
 }
 
 interface SavedSessionHeader {
@@ -31,9 +31,11 @@ export async function loadSavedSession(vmId: string) {
   const file = await savedFile(vmId);
   if (!file?.size) return;
   const headerLength = new DataView(await file.slice(0, 4).arrayBuffer()).getUint32(0);
-  const header = JSON.parse(await file.slice(4, 4 + headerLength).text()) as SavedSessionHeader;
+  const snapshotOffset = 4 + headerLength;
+  const header = JSON.parse(await file.slice(4, snapshotOffset).text()) as SavedSessionHeader;
+  if (!header?.settings?.image) throw new Error('The saved session has invalid VM settings. Discard it to start the VM.');
   const sdk = await loadUnkernel();
-  const snapshot = sdk.decodeSnapshot(new Uint8Array(await file.slice(4 + headerLength).arrayBuffer()));
+  const snapshot = sdk.decodeSnapshot(new Uint8Array(await file.slice(snapshotOffset).arrayBuffer()));
   return { header, snapshot };
 }
 
@@ -50,10 +52,11 @@ export async function storeSavedSession(vmId: string, header: SavedSessionHeader
   const json = new TextEncoder().encode(JSON.stringify(header));
   const length = new ArrayBuffer(4);
   new DataView(length).setUint32(0, json.byteLength);
-  if (header.settings.distro.boot !== 'base') {
+  const { image } = header.settings;
+  if (image.boot !== 'recovery') {
     const [root, ...disks] = snapshot.disks;
-    if (!root?.identity.startsWith('distro ')) throw new Error('The snapshot is missing the bundled Debian disk.');
-    snapshot = { ...snapshot, disks: [{ ...root, stamp: bundledDebianStamp }, ...disks] };
+    if (!root?.identity.startsWith('distro ')) throw new Error('The snapshot is missing its boot image.');
+    snapshot = { ...snapshot, disks: [{ ...root, stamp: vmImageStamp(image.id) }, ...disks] };
   }
   const directory = await navigator.storage.getDirectory();
   const handle = await directory.getFileHandle(sessionFileName(vmId), { create: true });

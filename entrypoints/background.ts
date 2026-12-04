@@ -1,9 +1,8 @@
 import type { TailscaleControlState } from 'unkernel/web';
 import { extensionIcons, type ColorScheme } from '@/lib/extension-icons';
-import { mergeGlobalSettings, type StoredGlobalSettings } from '@/lib/global-settings';
+import { globalSettingsKey, loadGlobalSettings } from '@/lib/global-settings';
 import {
-  forgetVm, globalSettingsKey, loadGlobalSettings, loadVm, loadVmCatalog, loadVmIdentity, markVmForDeletion, saveVmIdentity,
-  vmCatalogKey, type VmCatalog,
+  forgetVm, loadVm, loadVmCatalog, loadVmIdentity, markVmForDeletion, saveVmIdentity, vmCatalogFromStorage, vmCatalogKey,
 } from '@/lib/vm-catalog';
 import { isVmId } from '@/lib/vm-id';
 import { errorMessage } from '@/lib/vm-protocol';
@@ -25,8 +24,7 @@ export default defineBackground(() => {
 
   function syncActionIcon() {
     iconUpdate = iconUpdate.then(async () => {
-      const stored = (await browser.storage.local.get(globalSettingsKey))[globalSettingsKey] as StoredGlobalSettings | undefined;
-      const { theme } = mergeGlobalSettings(stored).appearance;
+      const { appearance: { theme } } = await loadGlobalSettings();
       const scheme = theme === 'system' ? systemScheme : theme;
       if (scheme) await browser.action.setIcon({ path: extensionIcons(scheme) });
     }).catch(console.error);
@@ -43,7 +41,7 @@ export default defineBackground(() => {
         await browser.offscreen.createDocument({
           url: 'vm-host.html',
           reasons: ['WORKERS', 'BLOBS', 'USER_MEDIA', 'AUDIO_PLAYBACK'],
-          justification: 'Host local Debian VM workers, their bundled disk, guest sound, and user-approved camera and microphone devices.',
+          justification: 'Host local Linux VM workers, virtual disks, guest sound, and user-approved camera and microphone devices.',
         });
       }
     })().finally(() => { creatingHost = undefined; });
@@ -83,8 +81,8 @@ export default defineBackground(() => {
     if (globalSettingsKey in changes) void syncActionIcon();
     const change = changes[vmCatalogKey];
     if (!change?.newValue) return;
-    const former = (change.oldValue as VmCatalog | undefined)?.machines ?? [];
-    const current = (change.newValue as VmCatalog).machines;
+    const { machines: former } = vmCatalogFromStorage(change.oldValue);
+    const { machines: current } = vmCatalogFromStorage(change.newValue);
     if (current.length !== former.length || current.some(({ id }, index) => id !== former[index]?.id)) {
       const records = current.map(({ id, deleting }) => ({ id, deleting }));
       void browser.runtime.sendMessage({ type: 'vm-catalog-changed', records }).catch(() => {});

@@ -1,30 +1,14 @@
 import type { CreateKernelOptions, KernelSnapshot, NetSpec, TailscaleControlState, TailscaleEvent, WorkerOption } from 'unkernel/web';
-import { bundledDebian, bundledDebianStamp } from './bundled-debian';
+import { vmImageStamp } from './unkernel-release';
 import { loadUnkernel } from './unkernel';
-import { gibibyte, memoryChoices, splitList, tailnetEnabled, type VmSettings } from './vm-settings';
+import { gibibyte, loadBootImage, memoryChoices, splitList, tailnetEnabled, type VmSettings } from './vm-settings';
 
 export interface VmAllocation {
   cpus: number;
   memoryMiB: number;
 }
 
-let debianImage: Promise<Blob> | undefined;
-
-function loadDebianImage() {
-  debianImage ??= (async () => {
-    const image = await fetch(new URL('/linux/debian.erofs', location.href));
-    if (!image.ok) throw new Error('The bundled Debian image could not be opened.');
-    const blob = await image.blob();
-    if (blob.size !== bundledDebian.size) throw new Error('The bundled Debian image has an unexpected size.');
-    return blob;
-  })().catch((error: unknown) => {
-    debianImage = undefined;
-    throw error;
-  });
-  return debianImage;
-}
-
-interface StartDebianOptions {
+interface StartVmKernelOptions {
   settings: VmSettings;
   diskName?: string;
   identity?: TailscaleControlState;
@@ -54,11 +38,12 @@ function makeNetwork(settings: VmSettings['network'], identity?: TailscaleContro
   };
 }
 
-export async function startDebian({
+export async function startVmKernel({
   settings, diskName, identity, restore, signal, reserveResources, onTailscale, onDiskError, onOutput, onLog,
-}: StartDebianOptions) {
-  const { cpu, memory, storage, display, sound, distro, network } = settings;
-  const sdk = await loadUnkernel();
+}: StartVmKernelOptions) {
+  const { cpu, memory, storage, display, sound, image, network } = settings;
+  const [sdk, file] = await Promise.all([loadUnkernel(), loadBootImage(image)]);
+  signal.throwIfAborted();
   const cpuBlocker = sdk.webCpuBlocker({ worker: true });
   const cores = restore ? (restore.cpus ?? 1) : cpu.cores;
   if (cores > 1 && cpuBlocker) throw new Error(cpuBlocker + ' Set this VM to one vCPU in Compute for a fresh boot.');
@@ -66,35 +51,34 @@ export async function startDebian({
   reserveResources({ cpus: cores, memoryMiB }, sdk.autoMemoryMiB().mib);
 
   let imageUrl: string | undefined;
-  if (distro.boot !== 'base') {
-    if (restore && restore.disks[0]?.stamp !== bundledDebianStamp) {
-      throw new Error('The saved session belongs to a different Debian image. Discard the session to boot this image.');
-    }
-    const blob = await loadDebianImage();
-    signal.throwIfAborted();
-    // Each worker gets its own URL for the same immutable image bytes.
-    imageUrl = URL.createObjectURL(blob);
-    if (restore) {
-      const [root, ...disks] = restore.disks;
-      // The image has a pinned digest. Its temporary Blob URL changes on each boot.
-      restore = { ...restore, disks: [{ ...root!, stamp: `base ${imageUrl} ${blob.size} ` }, ...disks] };
-    }
-  }
-
-  const audio = sound.playback ? sdk.createAudioOut({ muted: sound.muted, log: onLog }) : undefined;
-  const microphone = sound.microphone ? sdk.createAudioIn({ log: onLog }) : undefined;
-  const camera = sound.camera ? sdk.createCamera({ log: onLog }) : undefined;
+  const media: {
+    audio?: ReturnType<typeof sdk.createAudioOut>;
+    microphone?: ReturnType<typeof sdk.createAudioIn>;
+    camera?: ReturnType<typeof sdk.createCamera>;
+  } = {};
   async function release() {
     if (imageUrl) URL.revokeObjectURL(imageUrl);
-    await Promise.allSettled([audio?.close(), microphone?.close(), camera?.close()]);
+    await Promise.allSettled(Object.values(media).map(async (device) => device.close()));
   }
 
   try {
-    signal.throwIfAborted();
+    if (file) imageUrl = URL.createObjectURL(file);
+    if (file && restore) {
+      const [root, ...disks] = restore.disks;
+      if (root?.stamp !== vmImageStamp(image.id)) {
+        throw new Error('The saved session requires a different image. Discard the session to boot the configured image.');
+      }
+      // Unkernel restores against this boot's temporary disk URL.
+      restore = { ...restore, disks: [{ ...root, stamp: `base ${imageUrl} ${file.size} ` }, ...disks] };
+    }
+    if (sound.playback) media.audio = sdk.createAudioOut({ muted: sound.muted, log: onLog });
+    if (sound.microphone) media.microphone = sdk.createAudioIn({ log: onLog });
+    if (sound.camera) media.camera = sdk.createCamera({ log: onLog });
+
     const [width = 1024, height = 768] = display.resolution.split('x').map(Number);
     const cmdline = [
       cpu.cmdline.trim() || 'console=hvc0 rdinit=/init',
-      distro.boot === 'safe' ? 'kw.root=initramfs' : '',
+      image.boot === 'safe' ? 'kw.root=initramfs' : '',
       cpu.verbose ? 'ignore_loglevel' : '',
       display.gl ? 'kw.gl=1' : '',
     ].filter(Boolean).join(' ');
@@ -116,9 +100,9 @@ export async function startDebian({
       gl: display.gl,
       vk: display.vk,
       va: display.va,
-      sound: audio,
-      soundIn: microphone,
-      camera,
+      sound: media.audio,
+      soundIn: media.microphone,
+      camera: media.camera,
       serial: settings.serial.ports,
       bluetooth: settings.bluetooth.enabled,
       usb: settings.usb.ports,
@@ -132,7 +116,7 @@ export async function startDebian({
     };
     const vm = await sdk.createKernel(options);
     void vm.exited.then(release, release);
-    return { vm, audio, microphone, camera };
+    return { vm, ...media };
   } catch (error) {
     await release();
     throw error;

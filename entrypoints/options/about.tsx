@@ -4,9 +4,8 @@ import { BrandLogo } from '@/components/brand-logo';
 import { SettingsGroup } from '@/components/settings-controls';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { browserLinuxRepository } from '@/lib/browserlinux';
 import { unkernelReleasesUrl } from '@/lib/unkernel-release';
-
-const repository = 'https://github.com/aravind-manoj/BrowserLinux';
 
 export function AboutSettings() {
   const manifest = browser.runtime.getManifest();
@@ -35,12 +34,12 @@ export function AboutSettings() {
       <SettingsGroup title="Project">
         <div className="flex flex-wrap gap-2 px-4 py-4 sm:px-5">
           <Button asChild variant="outline">
-            <a href={repository} target="_blank" rel="noreferrer">
+            <a href={browserLinuxRepository} target="_blank" rel="noreferrer">
               <CodeXml aria-hidden="true" />GitHub repository<ArrowUpRight aria-hidden="true" />
             </a>
           </Button>
           <Button asChild variant="outline">
-            <a href={repository + '/issues'} target="_blank" rel="noreferrer">
+            <a href={`${browserLinuxRepository}/issues`} target="_blank" rel="noreferrer">
               <Bug aria-hidden="true" />Report an issue
             </a>
           </Button>

@@ -10,6 +10,7 @@ import { Card } from '@/components/ui/card';
 import { FlickeringGrid } from '@/components/ui/flickering-grid';
 import { Input } from '@/components/ui/input';
 import { VmStatus } from '@/components/vm-status';
+import { browserLinuxRepository } from '@/lib/browserlinux';
 import { useExtensionTheme, useGlobalPreferences, useVmCatalog, useVmShortcuts } from '@/lib/use-settings';
 import { errorMessage, type VmState } from '@/lib/vm-protocol';
 import { formatRam, vmImageLabel } from '@/lib/vm-settings';
@@ -18,6 +19,8 @@ import { VmControls } from './vm-controls';
 import '@/styles/global.css';
 
 const checking: VmState = { phase: 'idle' };
+const version = `v${browser.runtime.getManifest().version}`;
+const releaseUrl = `${browserLinuxRepository}/releases/tag/${version}`;
 
 function SidePanel() {
   const [activeId, setActiveId] = useState<string>();
@@ -142,9 +145,14 @@ function SidePanel() {
       </section>
 
       <footer className="shrink-0 border-t bg-background px-4 py-2.5">
-        <p role="status" className="mx-auto max-w-xl text-xs text-muted-foreground tabular-nums">
-          {machines.length} {machines.length === 1 ? 'VM' : 'VMs'} · {running} running · {suspended} suspended
-        </p>
+        <div className="mx-auto flex max-w-xl items-center justify-between gap-3 text-xs text-muted-foreground">
+          <p role="status" className="tabular-nums">
+            {machines.length} {machines.length === 1 ? 'VM' : 'VMs'} · {running} running · {suspended} suspended
+          </p>
+          <Button asChild size="xs" variant="link" className="h-auto p-0 font-mono text-muted-foreground underline underline-offset-4 hover:text-foreground">
+            <a href={releaseUrl} target="_blank" rel="noreferrer" aria-label={`BrowserLinux ${version} release`}>{version}</a>
+          </Button>
+        </div>
       </footer>
     </main>
   );

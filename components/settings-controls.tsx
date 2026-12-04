@@ -1,9 +1,21 @@
 import { cloneElement, useId, type ReactElement, type ReactNode } from 'react';
+import { Alert, AlertDescription } from './ui/alert';
 import { Button } from './ui/button';
 import { Card } from './ui/card';
 import { Label } from './ui/label';
 import { NativeSelect, NativeSelectOption } from './ui/native-select';
 import { Switch } from './ui/switch';
+
+export function SettingsAlert({ message, variant = 'destructive', className }: {
+  message?: string;
+  variant?: 'destructive' | 'warning';
+  className?: string;
+}) {
+  if (!message) return null;
+  return <Alert variant={variant} className={className}>
+    <AlertDescription className="wrap-anywhere">{message}</AlertDescription>
+  </Alert>;
+}
 
 export function SettingsMenuButton({ current, disabled, onClick, children }: {
   current?: 'page' | 'step';

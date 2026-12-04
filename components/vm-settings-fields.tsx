@@ -1,63 +1,60 @@
-import { Bluetooth, Cable, Cpu, Disc3, HardDrive, Info, Monitor, Moon, Network, Settings2, Usb, Volume2, type LucideIcon } from 'lucide-react';
+import { Bluetooth, Cable, Cpu, MonitorCog, HardDrive, Monitor, Moon, Network, Settings2, Usb, Volume2, type LucideIcon } from 'lucide-react';
 import type { TailscaleStatus } from 'unkernel/web';
-import {
-  cpuChoices, displayResolutions, formatRam, memoryChoices, minimumDiskGiB, tailnetEnabled, type VmSettings,
-} from '@/lib/vm-settings';
+import { guestResourceLimits, minimumGuestMemoryMiB, type HostResources } from '@/lib/host-resources';
+import { displayResolutions, formatRam, minimumDiskGiB, tailnetEnabled, type VmSettings } from '@/lib/vm-settings';
 import { CountSelect, SettingRow, SettingsGroup, Toggle } from './settings-controls';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { NativeSelect, NativeSelectOption } from './ui/native-select';
-import { VmImageFields } from './vm-image-fields';
+import { VmBootFields } from './vm-boot-fields';
 
 type FieldSection = Exclude<keyof VmSettings, 'cpu' | 'memory'> | 'compute';
-export type SettingsSection = FieldSection | 'general' | 'about';
+export type SettingsSection = FieldSection | 'general';
 
 export const settingsMenu: readonly {
   label: string;
   sections: readonly { id: SettingsSection; label: string; description: string; icon: LucideIcon }[];
 }[] = [
-  {
-    label: 'Machine',
-    sections: [
-      { id: 'general', label: 'General', description: 'Machine information', icon: Settings2 },
-      { id: 'image', label: 'Image', description: 'Choose the base image and startup mode for this VM.', icon: Disc3 },
-      { id: 'compute', label: 'Compute', description: 'Virtual processors, guest RAM, and kernel execution', icon: Cpu },
-      { id: 'storage', label: 'Storage', description: 'Manage the data disk and its backups', icon: HardDrive },
-      { id: 'network', label: 'Network', description: 'Guest connectivity, tailnet routing, and local servers', icon: Network },
-    ],
-  },
-  {
-    label: 'Virtual hardware',
-    sections: [
-      { id: 'display', label: 'Display', description: 'Framebuffer, guest graphics, and video decoding', icon: Monitor },
-      { id: 'sound', label: 'Sound & capture', description: 'Guest audio, microphone, and camera', icon: Volume2 },
-      { id: 'serial', label: 'Serial ports', description: 'Map browser-approved serial devices to the guest', icon: Cable },
-      { id: 'bluetooth', label: 'Bluetooth', description: 'Give the guest a Bluetooth Low Energy adapter', icon: Bluetooth },
-      { id: 'usb', label: 'USB devices', description: 'Share supported USB devices with the guest', icon: Usb },
-    ],
-  },
-  {
-    label: 'Lifecycle',
-    sections: [
-      { id: 'session', label: 'Session', description: 'Background behavior and saved sessions', icon: Moon },
-      { id: 'about', label: 'About', description: 'Bundled software and VM diagnostics', icon: Info },
-    ],
-  },
-];
+    {
+      label: 'Machine',
+      sections: [
+        { id: 'general', label: 'General', description: 'Manage the VM name, view guest details, and read kernel logs.', icon: Settings2 },
+        { id: 'compute', label: 'Compute', description: 'Virtual processors, guest RAM, and kernel execution', icon: Cpu },
+        { id: 'boot', label: 'Boot', description: 'Choose the kernel, Linux image, and startup mode for this VM.', icon: MonitorCog },
+        { id: 'storage', label: 'Storage', description: 'Manage the data disk and its backups', icon: HardDrive },
+        { id: 'network', label: 'Network', description: 'Guest connectivity, tailnet routing, and local servers', icon: Network },
+      ],
+    },
+    {
+      label: 'Virtual hardware',
+      sections: [
+        { id: 'display', label: 'Display', description: 'Framebuffer, guest graphics, and video decoding', icon: Monitor },
+        { id: 'sound', label: 'Sound & capture', description: 'Guest audio, microphone, and camera', icon: Volume2 },
+        { id: 'serial', label: 'Serial ports', description: 'Map browser-approved serial devices to the guest', icon: Cable },
+        { id: 'bluetooth', label: 'Bluetooth', description: 'Give the guest a Bluetooth Low Energy adapter', icon: Bluetooth },
+        { id: 'usb', label: 'USB devices', description: 'Share supported USB devices with the guest', icon: Usb },
+      ],
+    },
+    {
+      label: 'Lifecycle',
+      sections: [
+        { id: 'session', label: 'Session', description: 'Background behavior and saved sessions', icon: Moon },
+      ],
+    },
+  ];
 
 interface SettingsFieldsProps {
   section: FieldSection;
   settings: VmSettings;
   onChange(settings: VmSettings): void;
+  host?: HostResources;
   exitNodes?: TailscaleStatus['exitNodes'];
 }
 
-const cpuValues = cpuChoices.map((count) => [count, count + (count === 1 ? ' vCPU' : ' vCPUs')] as const);
-const memoryValues = memoryChoices.map((size) => [size, formatRam(size)] as const);
 const serialValues = [[0, 'Off'], [1, '1 port'], [2, '2 ports'], [3, '3 ports'], [4, '4 ports']] as const;
 const usbValues = [[0, 'Off'], ...Array.from({ length: 8 }, (_, slot) => [slot + 1, (slot + 1) + (slot ? ' ports' : ' port')] as const)] as const;
 
-export function VmSettingsFields({ section, settings, onChange, exitNodes }: SettingsFieldsProps) {
+export function VmSettingsFields({ section, settings, onChange, host, exitNodes }: SettingsFieldsProps) {
   function update<Key extends keyof VmSettings>(key: Key, changes: Partial<VmSettings[Key]>) {
     onChange({ ...settings, [key]: { ...settings[key], ...changes } });
   }
@@ -75,31 +72,41 @@ export function VmSettingsFields({ section, settings, onChange, exitNodes }: Set
     );
   }
 
-  const { cpu, memory, image, storage, network, display, sound, serial, bluetooth, usb, session } = settings;
+  const { cpu, memory, boot, storage, network, display, sound, serial, bluetooth, usb, session } = settings;
 
   switch (section) {
-    case 'compute':
+    case 'compute': {
+      const limits = guestResourceLimits(host);
+      const cpuHint = host ? `${host.cpus} logical ${host.cpus === 1 ? 'processor' : 'processors'} on the host.` : undefined;
+      const memoryHint = host ? `${formatRam(host.memoryMiB)} of physical RAM on the host.` : undefined;
       return (
         <div className="grid gap-4">
           <SettingsGroup title="Resources">
-            <CountSelect label="Virtual CPUs" value={cpu.cores} choices={cpuValues} onChange={(cores) => update('cpu', { cores })} />
-            <CountSelect label="Guest RAM" value={memory.mib} choices={memoryValues} onChange={(mib) => update('memory', { mib })} />
+            <SettingRow label="Virtual CPUs" hint={cpuHint && `${cpuHint} Up to ${limits.cpus} vCPUs per VM.`}>
+              <Input type="number" className="font-mono" min={1} max={limits.cpus} required disabled={!host}
+                value={Number.isNaN(cpu.cores) ? '' : cpu.cores} onChange={(event) => update('cpu', { cores: event.target.valueAsNumber })} />
+            </SettingRow>
+            <SettingRow label="Guest RAM (MiB)" hint={memoryHint && `${memoryHint} Enter ${minimumGuestMemoryMiB}–${limits.memoryMiB} MiB.`}>
+              <Input type="number" className="font-mono" min={minimumGuestMemoryMiB} max={limits.memoryMiB} required disabled={!host}
+                value={Number.isNaN(memory.mib) ? '' : memory.mib} onChange={(event) => update('memory', { mib: event.target.valueAsNumber })} />
+            </SettingRow>
             <Toggle label="Allow smaller allocation" hint="Try lower RAM values when the requested amount cannot be reserved." checked={memory.allowFallback} onChange={(allowFallback) => update('memory', { allowFallback })} />
           </SettingsGroup>
           <SettingsGroup title="Kernel execution">
             <Toggle label="JIT compiler" hint="Compile frequently used ARM instructions to WebAssembly." checked={cpu.jit} onChange={(jit) => update('cpu', { jit })} />
             <Toggle label="Verbose boot" hint="Include all kernel messages in the console." checked={cpu.verbose} onChange={(verbose) => update('cpu', { verbose })} />
-            {text('Kernel command line', cpu.cmdline, (cmdline) => update('cpu', { cmdline }), { placeholder: 'console=hvc0 rdinit=/init', hint: 'Leave blank to use the bundled kernel arguments.', maxLength: 2048, code: true })}
+            {text('Kernel command line', cpu.cmdline, (cmdline) => update('cpu', { cmdline }), { placeholder: 'console=hvc0 rdinit=/init', hint: 'Leave blank to use the default kernel arguments.', maxLength: 2048, code: true })}
           </SettingsGroup>
         </div>
       );
-    case 'image':
-      return <VmImageFields image={image} onChange={(next) => update('image', next)} />;
+    }
+    case 'boot':
+      return <VmBootFields boot={boot} onChange={(next) => update('boot', next)} />;
     case 'storage':
       return (
         <SettingsGroup title="Persistent data disk">
           <Toggle label="Attach data disk" hint="Keep installed packages and files across boots. The guest can access the disk at /data." checked={storage.enabled} onChange={(enabled) => update('storage', { enabled })} />
-          <SettingRow label="Disk capacity (GiB)" hint="Grows on restart. Chrome allocates storage as the disk is written.">
+          <SettingRow label="Disk capacity (GiB)" hint="Grows on reboot. Chrome allocates storage as the disk is written.">
             <Input type="number" min={minimumDiskGiB} max={1024} step="any" disabled={!storage.enabled} value={Number.isNaN(storage.gib) ? '' : storage.gib} onChange={(event) => update('storage', { gib: event.target.valueAsNumber })} />
           </SettingRow>
         </SettingsGroup>

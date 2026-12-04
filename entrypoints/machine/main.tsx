@@ -22,8 +22,12 @@ function Machine() {
     return <VmWizard initialName={name} />;
   }
   const machine = catalog.machines.find(({ id }) => id === vmId);
-  if (!machine || machine.deleting) {
-    return <PageNotice error message={machine ? 'This virtual machine is being removed.' : 'This virtual machine no longer exists.'} />;
+  if (!machine) {
+    return (
+      <main className="grid min-h-dvh place-items-center">
+        <PageNotice message="This virtual machine no longer exists." />
+      </main>
+    );
   }
   return <VmEditor machine={machine} />;
 }

@@ -3,8 +3,10 @@ import { ConfirmAction } from '@/components/confirm-action';
 import { SettingsGroup } from '@/components/settings-controls';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { useVmAction } from '@/lib/use-vm-action';
 import type { DiskStatus } from '@/lib/vm-protocol';
-import { Actions, useVmAction, type LiveControlProps } from './control-actions';
+import { Actions, type LiveControlProps } from './control-actions';
+import { downloadDiskBackup } from './disk-backup';
 
 const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
 const byteFormat = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
@@ -29,18 +31,6 @@ export function StorageControls({ connection, vm, vmName, report }: LiveControlP
     return () => { active = false; };
   }, [connection, vm.phase, revision]);
 
-  async function download() {
-    if (!connection) return;
-    const backup = await connection.request({ type: 'disk-export' });
-    const url = URL.createObjectURL(backup);
-    const link = document.createElement('a');
-    link.href = url;
-    const filename = vmName.replace(/[^a-z0-9_-]+/gi, '-').replace(/^-+|-+$/g, '');
-    link.download = `${filename || 'browserlinux'}-data.kwsparse.gz`;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 30_000);
-  }
-
   function importBackup() {
     if (!connection || !backup || !canReplaceDisk) return;
     void perform(async () => {
@@ -60,7 +50,9 @@ export function StorageControls({ connection, vm, vmName, report }: LiveControlP
         ))}
       </dl>
       <Actions>
-        <Button type="button" variant="outline" size="sm" disabled={!connection || busy || !disk?.exists} onClick={() => void perform(download, 'Disk backup exported.')}>Export disk</Button>
+        <Button type="button" variant="outline" size="sm" disabled={!connection || busy || !disk?.exists} onClick={() => {
+          if (connection) void perform(() => downloadDiskBackup(connection, vmName), 'Disk backup exported.');
+        }}>Export disk</Button>
         <Button type="button" variant="outline" size="sm" disabled={!connection || busy || !canReplaceDisk} onClick={() => input.current?.click()}>Import disk</Button>
         <Input ref={input} type="file" accept=".kwsparse,.kwsparse.gz,.gz" className="hidden" tabIndex={-1} onChange={(event) => {
           setBackup(event.target.files?.[0]);
@@ -92,7 +84,7 @@ export function StorageControls({ connection, vm, vmName, report }: LiveControlP
       </Actions>
       <p className="px-4 py-3 text-xs leading-relaxed text-muted-foreground sm:px-5">
         Saved in Chrome’s origin-private file system{disk?.persistent ? ' with persistent storage.' : '.'}
-        {!canReplaceDisk && ' Stop the VM and discard any saved session before replacing the disk.'}
+        {!canReplaceDisk && ' Power off the VM and discard any saved session before replacing the disk.'}
       </p>
     </SettingsGroup>
   );

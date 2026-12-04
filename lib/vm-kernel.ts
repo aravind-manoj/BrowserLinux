@@ -1,7 +1,7 @@
 import type { CreateKernelOptions, KernelSnapshot, NetSpec, TailscaleControlState, TailscaleEvent, WorkerOption } from 'unkernel/web';
-import { vmImageStamp } from './unkernel-release';
+import type { HostResources } from './host-resources';
 import { loadUnkernel } from './unkernel';
-import { gibibyte, loadBootImage, memoryChoices, splitList, tailnetEnabled, type VmSettings } from './vm-settings';
+import { gibibyte, loadBootFiles, splitList, tailnetEnabled, validateGuestResources, type VmSettings } from './vm-settings';
 
 export interface VmAllocation {
   cpus: number;
@@ -10,11 +10,12 @@ export interface VmAllocation {
 
 interface StartVmKernelOptions {
   settings: VmSettings;
+  host: HostResources;
   diskName?: string;
   identity?: TailscaleControlState;
   restore?: KernelSnapshot;
   signal: AbortSignal;
-  reserveResources(allocation: VmAllocation, recommendedMemoryMiB: number): void;
+  reserveResources(allocation: VmAllocation): void;
   onTailscale: (event: TailscaleEvent) => void;
   onDiskError: () => void;
   onOutput: (bytes: Uint8Array) => void;
@@ -39,17 +40,19 @@ function makeNetwork(settings: VmSettings['network'], identity?: TailscaleContro
 }
 
 export async function startVmKernel({
-  settings, diskName, identity, restore, signal, reserveResources, onTailscale, onDiskError, onOutput, onLog,
+  settings, host, diskName, identity, restore, signal, reserveResources, onTailscale, onDiskError, onOutput, onLog,
 }: StartVmKernelOptions) {
-  const { cpu, memory, storage, display, sound, image, network } = settings;
-  const [sdk, file] = await Promise.all([loadUnkernel(), loadBootImage(image)]);
+  const { cpu, memory, storage, display, sound, boot, network } = settings;
+  const cores = restore?.cpus ?? cpu.cores;
+  const memoryMiB = restore ? restore.memory.byteLength / (1024 ** 2) : memory.mib;
+  validateGuestResources(cores, memoryMiB, host);
+  const [sdk, { kernel, image }] = await Promise.all([loadUnkernel(), loadBootFiles(boot)]);
   signal.throwIfAborted();
   const cpuBlocker = sdk.webCpuBlocker({ worker: true });
-  const cores = restore ? (restore.cpus ?? 1) : cpu.cores;
   if (cores > 1 && cpuBlocker) throw new Error(cpuBlocker + ' Set this VM to one vCPU in Compute for a fresh boot.');
-  const memoryMiB = restore ? restore.memory.byteLength / (1024 ** 2) : memory.mib;
-  reserveResources({ cpus: cores, memoryMiB }, sdk.autoMemoryMiB().mib);
+  reserveResources({ cpus: cores, memoryMiB });
 
+  let kernelUrl: string | undefined;
   let imageUrl: string | undefined;
   const media: {
     audio?: ReturnType<typeof sdk.createAudioOut>;
@@ -57,19 +60,21 @@ export async function startVmKernel({
     camera?: ReturnType<typeof sdk.createCamera>;
   } = {};
   async function release() {
+    if (kernelUrl) URL.revokeObjectURL(kernelUrl);
     if (imageUrl) URL.revokeObjectURL(imageUrl);
     await Promise.allSettled(Object.values(media).map(async (device) => device.close()));
   }
 
   try {
-    if (file) imageUrl = URL.createObjectURL(file);
-    if (file && restore) {
+    kernelUrl = URL.createObjectURL(kernel);
+    if (image) imageUrl = URL.createObjectURL(image.file);
+    if (image && restore) {
       const [root, ...disks] = restore.disks;
-      if (root?.stamp !== vmImageStamp(image.id)) {
+      if (root?.stamp !== image.stamp) {
         throw new Error('The saved session requires a different image. Discard the session to boot the configured image.');
       }
       // Unkernel restores against this boot's temporary disk URL.
-      restore = { ...restore, disks: [{ ...root, stamp: `base ${imageUrl} ${file.size} ` }, ...disks] };
+      restore = { ...restore, disks: [{ ...root, stamp: `base ${imageUrl} ${image.file.size} ` }, ...disks] };
     }
     if (sound.playback) media.audio = sdk.createAudioOut({ muted: sound.muted, log: onLog });
     if (sound.microphone) media.microphone = sdk.createAudioIn({ log: onLog });
@@ -78,19 +83,20 @@ export async function startVmKernel({
     const [width = 1024, height = 768] = display.resolution.split('x').map(Number);
     const cmdline = [
       cpu.cmdline.trim() || 'console=hvc0 rdinit=/init',
-      image.boot === 'safe' ? 'kw.root=initramfs' : '',
+      boot.mode === 'safe' ? 'kw.root=initramfs' : '',
       cpu.verbose ? 'ignore_loglevel' : '',
       display.gl ? 'kw.gl=1' : '',
     ].filter(Boolean).join(' ');
 
     const options: CreateKernelOptions & WorkerOption & { worker: true } = {
       worker: true,
+      kernel: kernelUrl,
       transferRestore: true,
       cpus: cores,
       jit: cpu.jit,
       cmdline,
       memoryMiB,
-      memoryFallbackMiB: memory.allowFallback ? memoryChoices.filter((size) => size < memoryMiB).reverse() : [],
+      memoryFallbackMiB: memory.allowFallback ? undefined : [],
       distro: imageUrl,
       disks: storage.enabled ? [{ kind: 'data', backend: 'opfs', template: 'bundled', name: diskName, size: Math.floor(storage.gib * gibibyte) }] : [],
       display: display.enabled || display.gpu ? { width, height } : false,
@@ -116,7 +122,7 @@ export async function startVmKernel({
     };
     const vm = await sdk.createKernel(options);
     void vm.exited.then(release, release);
-    return { vm, ...media };
+    return { vm, imageStamp: image?.stamp, ...media };
   } catch (error) {
     await release();
     throw error;

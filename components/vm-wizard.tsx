@@ -1,32 +1,33 @@
 import { useState, type FormEvent } from 'react';
 import { ArrowLeft, ArrowRight, Check, Play, SlidersHorizontal, X } from 'lucide-react';
 import { Dialog } from 'radix-ui';
+import { useHostResources } from '@/lib/use-host-resources';
 import { createVm, vmName, vmNameLength, type VmRecord } from '@/lib/vm-catalog';
 import { startConsoleHash, vmPageUrl } from '@/lib/vm-route';
-import { allowLoginServer, createVmSettings, formatRam, loadBootImage, prepareVmSettings, vmImageLabel, VmSettingsError, type VmSettings } from '@/lib/vm-settings';
+import { allowLoginServer, createVmSettings, formatRam, loadBootFiles, prepareVmSettings, vmImageLabel, VmSettingsError, type VmSettings } from '@/lib/vm-settings';
 import { BrandLogo } from './brand-logo';
-import { Alert, AlertDescription } from './ui/alert';
 import { Button } from './ui/button';
 import { Card } from './ui/card';
 import { FlickeringGrid } from './ui/flickering-grid';
 import { Input } from './ui/input';
-import { SettingRow, SettingsGroup, SettingsMenuButton } from './settings-controls';
+import { SettingRow, SettingsAlert, SettingsGroup, SettingsMenuButton } from './settings-controls';
 import { VmSettingsFields, type SettingsSection } from './vm-settings-fields';
 
 const steps = [
   { label: 'Compute', description: 'Choose the processors and memory the VM can use.', sections: ['compute'] },
-  { label: 'Image', description: 'Choose a Linux image and startup mode.', sections: ['image'] },
+  { label: 'Boot', description: 'Choose an unkernel version and a linux image to boot.', sections: ['boot'] },
   { label: 'Storage', description: 'Choose space for your files.', sections: ['storage'] },
   { label: 'Network', description: 'Connect the guest to your tailnet or a Wisp server, or keep it offline.', sections: ['network'] },
   { label: 'Devices', description: 'Configure the hardware available to the guest.', sections: ['display', 'sound', 'serial', 'bluetooth', 'usb'] },
   { label: 'Review', description: 'Confirm the configuration for your first boot.', sections: [] },
-] as const satisfies readonly { label: string; description: string; sections: readonly Exclude<SettingsSection, 'about' | 'general'>[] }[];
+] as const satisfies readonly { label: string; description: string; sections: readonly Exclude<SettingsSection, 'general'>[] }[];
 
 function machineSpecs(settings: VmSettings) {
   return [
-    ['Image', vmImageLabel(settings.image) + (settings.image.boot === 'safe' ? ' · Safe mode' : '')],
-    ['Processor', settings.cpu.cores + (settings.cpu.cores === 1 ? ' vCPU' : ' vCPUs')],
-    ['Memory', formatRam(settings.memory.mib)],
+    ['Kernel', settings.boot.kernel || 'Choose a kernel'],
+    ['Image', vmImageLabel(settings.boot) + (settings.boot.mode === 'safe' ? ' · Safe mode' : '')],
+    ['Processor', Number.isFinite(settings.cpu.cores) ? settings.cpu.cores + (settings.cpu.cores === 1 ? ' vCPU' : ' vCPUs') : '—'],
+    ['Memory', Number.isFinite(settings.memory.mib) ? formatRam(settings.memory.mib) : '—'],
     ['Data disk', settings.storage.enabled ? settings.storage.gib + ' GiB' : 'Off'],
     ['Network', { offline: 'Offline', tailscale: 'Tailscale', wisp: 'Custom Wisp' }[settings.network.mode]],
   ] as const;
@@ -71,6 +72,7 @@ export function VmWizard({ initialName }: { initialName: string }) {
   const [saving, setSaving] = useState(false);
   const [created, setCreated] = useState<VmRecord>();
   const [error, setError] = useState('');
+  const { host, error: hostError } = useHostResources();
   const selected = steps[step]!;
   const last = step === steps.length - 1;
 
@@ -82,14 +84,14 @@ export function VmWizard({ initialName }: { initialName: string }) {
 
   async function next(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (saving || created) return;
+    if (saving || created || !host) return;
     setSaving(true);
     setError('');
     try {
       if (step === 0) vmName(name);
-      const prepared = prepareVmSettings(settings);
+      const prepared = prepareVmSettings(settings, host);
       if (last) await allowLoginServer(prepared.network);
-      if (last || selected.sections.some((section) => section === 'image')) await loadBootImage(prepared.image);
+      if (selected.sections.some((section) => section === 'boot')) await loadBootFiles(prepared.boot);
       if (!last) {
         setSettings(prepared);
         navigate(step + 1);
@@ -99,9 +101,10 @@ export function VmWizard({ initialName }: { initialName: string }) {
     } catch (failure) {
       if (failure instanceof VmSettingsError) {
         const index = steps.findIndex(({ sections }) => (sections as readonly string[]).includes(failure.section));
-        if (index >= 0) navigate(index);
+        if (index >= 0) setStep(index);
       }
       setError(failure instanceof Error ? failure.message : 'Could not finish setup.');
+      window.scrollTo(0, 0);
     } finally {
       setSaving(false);
     }
@@ -142,6 +145,7 @@ export function VmWizard({ initialName }: { initialName: string }) {
           <div className="mx-auto max-w-3xl">
             <h2 className="text-3xl font-semibold tracking-tight sm:text-4xl">{selected.label}</h2>
             <p className="mt-2 mb-6 text-sm text-muted-foreground">{selected.description}</p>
+            <SettingsAlert message={error || hostError} className="mb-4" />
             <fieldset disabled={saving} className="grid min-w-0 gap-4">
               {step === 0 && <SettingsGroup title="Virtual machine">
                 <SettingRow label="VM name">
@@ -157,9 +161,9 @@ export function VmWizard({ initialName }: { initialName: string }) {
                     <div className="flex justify-between gap-4"><dt className="text-muted-foreground">Microphone / Camera</dt><dd className="font-mono">{settings.sound.microphone ? 'On' : 'Off'} / {settings.sound.camera ? 'On' : 'Off'}</dd></div>
                   </dl>
                 </Card>
-              ) : selected.sections.map((section) => <VmSettingsFields key={section} section={section} settings={settings} onChange={(value) => { setSettings(value); setError(''); }} />)}
+              ) : selected.sections.map((section) => <VmSettingsFields key={section} section={section} settings={settings} host={host}
+                onChange={(value) => { setSettings(value); setError(''); }} />)}
             </fieldset>
-            {error && <Alert variant="destructive" className="mt-3"><AlertDescription>{error}</AlertDescription></Alert>}
           </div>
         </div>
         <footer className="sticky bottom-0 z-10 bg-background px-5 md:px-9 lg:px-14">
@@ -167,7 +171,7 @@ export function VmWizard({ initialName }: { initialName: string }) {
             {created ? <VmCreatedDialog machine={created} /> : (
               <>
                 <Button type="button" variant="outline" disabled={step === 0 || saving} onClick={() => navigate(step - 1)}><ArrowLeft aria-hidden="true" />Back</Button>
-                <Button type="submit" disabled={saving}>
+                <Button type="submit" disabled={saving || !host}>
                   {last ? (saving ? 'Saving…' : 'Create VM') : 'Continue'}
                   {!last && <ArrowRight aria-hidden="true" />}
                 </Button>

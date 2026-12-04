@@ -10,6 +10,7 @@ import { Card } from '@/components/ui/card';
 import { FlickeringGrid } from '@/components/ui/flickering-grid';
 import { Input } from '@/components/ui/input';
 import { VmStatus } from '@/components/vm-status';
+import { browserLinuxRepository } from '@/lib/browserlinux';
 import { useExtensionTheme, useGlobalPreferences, useVmCatalog, useVmShortcuts } from '@/lib/use-settings';
 import { errorMessage, type VmState } from '@/lib/vm-protocol';
 import { formatRam, vmImageLabel } from '@/lib/vm-settings';
@@ -18,6 +19,8 @@ import { VmControls } from './vm-controls';
 import '@/styles/global.css';
 
 const checking: VmState = { phase: 'idle' };
+const version = `v${browser.runtime.getManifest().version}`;
+const releaseUrl = `${browserLinuxRepository}/releases/tag/${version}`;
 
 function SidePanel() {
   const [activeId, setActiveId] = useState<string>();
@@ -51,12 +54,14 @@ function SidePanel() {
 
   return (
     <main className="flex h-dvh min-w-0 flex-col">
-      <header className="flex shrink-0 items-center justify-between gap-3 border-b bg-background px-4 py-2.5">
-        <BrandLogo label="BrowserLinux" className="size-10" />
-        <Button type="button" variant="outline" size="icon" aria-label="Settings" title="Settings"
-          onClick={() => void browser.runtime.openOptionsPage().catch(report)}>
-          <Settings className="size-4.5" aria-hidden="true" />
-        </Button>
+      <header className="shrink-0 border-b bg-background px-4 py-2.5">
+        <div className="mx-auto flex max-w-xl items-center justify-between gap-3">
+          <BrandLogo label="BrowserLinux" className="size-10" />
+          <Button type="button" variant="outline" size="icon" aria-label="Settings" title="Settings"
+            onClick={() => void browser.runtime.openOptionsPage().catch(report)}>
+            <Settings className="size-4.5" aria-hidden="true" />
+          </Button>
+        </div>
       </header>
 
       <section className="flex min-h-0 flex-1 flex-col" aria-labelledby="machine-list-title">
@@ -105,7 +110,7 @@ function SidePanel() {
                 const allocation = state.phase === 'running' ? state.hardware : undefined;
                 const cpus = allocation?.cpus ?? machine.settings.cpu.cores;
                 const ram = allocation?.memoryMiB ?? machine.settings.memory.mib;
-                const imageName = vmImageLabel(allocation?.image ?? machine.settings.image);
+                const imageName = vmImageLabel(allocation?.boot ?? machine.settings.boot);
                 const title = 'machine-' + machine.id;
                 return (
                   <li key={machine.id} className="min-w-0">
@@ -122,7 +127,7 @@ function SidePanel() {
                           <VmStatus phase={state.phase} deleting={machine.deleting} />
                           <Collapsible.Trigger asChild>
                             <Button type="button" variant="ghost" size="icon-sm" aria-label={`${machine.name} controls`}
-                              className="group -mr-1 text-muted-foreground after:absolute after:inset-0">
+                              className="group -mr-1 text-muted-foreground after:absolute after:inset-0 hover:bg-muted">
                               <ChevronDown aria-hidden="true" className="motion-safe:transition-transform group-data-[state=open]:rotate-180" />
                             </Button>
                           </Collapsible.Trigger>
@@ -142,9 +147,14 @@ function SidePanel() {
       </section>
 
       <footer className="shrink-0 border-t bg-background px-4 py-2.5">
-        <p role="status" className="mx-auto max-w-xl text-xs text-muted-foreground tabular-nums">
-          {machines.length} {machines.length === 1 ? 'VM' : 'VMs'} · {running} running · {suspended} suspended
-        </p>
+        <div className="mx-auto flex max-w-xl items-center justify-between gap-3 text-xs text-muted-foreground">
+          <p role="status" className="tabular-nums">
+            {machines.length} {machines.length === 1 ? 'VM' : 'VMs'} · {running} running · {suspended} suspended
+          </p>
+          <Button asChild size="xs" variant="link" className="h-auto p-0 font-mono text-muted-foreground underline underline-offset-4 hover:text-foreground">
+            <a href={releaseUrl} target="_blank" rel="noreferrer" aria-label={`BrowserLinux ${version} release`}>{version}</a>
+          </Button>
+        </div>
       </footer>
     </main>
   );

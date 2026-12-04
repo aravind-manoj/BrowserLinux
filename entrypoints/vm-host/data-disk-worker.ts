@@ -16,10 +16,9 @@ async function run({ data: job }: MessageEvent<DiskJob>) {
   }
   const info = await sdk.dataDiskInfo(options);
   if (!info.complete) throw new Error('Start the VM once to create its data disk.');
-  const response = await fetch(sdk.bundledKernelUrl);
-  const module = await WebAssembly.compileStreaming(response);
-  const template = WebAssembly.Module.customSections(module, 'unkernel.datadisk')[0];
-  if (!template) throw new Error('The bundled data disk template is missing.');
+  const response = await fetch('/linux/unkernel/data-disk-template.base64');
+  if (!response.ok) throw new Error('Could not load the data disk template.');
+  const template = Uint8Array.from(atob(await response.text()), (byte) => byte.charCodeAt(0));
   const disk = await sdk.openDataDisk({ ...options, template });
   try {
     return await sdk.gzipBlob((await disk.exportParts()).parts);

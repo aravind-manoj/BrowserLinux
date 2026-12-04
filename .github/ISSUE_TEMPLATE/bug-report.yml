@@ -1,0 +1,29 @@
+name: Bug report
+description: Report a problem with BrowserLinux.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Keep credentials, personal data, guest disks, and snapshots private.
+        For vulnerabilities, follow the [security policy](https://github.com/aravind-manoj/BrowserLinux/security/policy).
+  - type: textarea
+    id: behavior
+    attributes:
+      label: What happened?
+      description: Include what you expected to happen and any relevant error.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Include the VM settings that affect the problem.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Include the BrowserLinux version or commit, Chrome version, and host OS. For VM issues, include the Unkernel release and Linux image.
+    validations:
+      required: true

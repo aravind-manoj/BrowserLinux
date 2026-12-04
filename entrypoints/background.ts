@@ -1,19 +1,19 @@
 import type { TailscaleControlState } from 'unkernel/web';
 import { extensionIcons, type ColorScheme } from '@/lib/extension-icons';
 import { globalSettingsKey, loadGlobalSettings } from '@/lib/global-settings';
+import { loadHostResources } from '@/lib/host-resources';
 import {
   forgetVm, loadVm, loadVmCatalog, loadVmIdentity, markVmForDeletion, saveVmIdentity, vmCatalogFromStorage, vmCatalogKey,
 } from '@/lib/vm-catalog';
 import { isVmId } from '@/lib/vm-id';
 import { errorMessage } from '@/lib/vm-protocol';
 import { vmPageUrl } from '@/lib/vm-route';
-import { requiresVmRestart } from '@/lib/vm-settings';
 
 async function bootSettings(vmId: string) {
   const vm = await loadVm(vmId);
   if (vm.deleting) throw new Error('This VM is waiting to be deleted.');
-  const [identity, global] = await Promise.all([loadVmIdentity(vmId), loadGlobalSettings()]);
-  return { settings: vm.settings, identity, global };
+  const [identity, global, host] = await Promise.all([loadVmIdentity(vmId), loadGlobalSettings(), loadHostResources()]);
+  return { settings: vm.settings, identity, global, host };
 }
 
 export default defineBackground(() => {
@@ -91,8 +91,7 @@ export default defineBackground(() => {
     for (const { id, settings } of current) {
       const previous = previousSettings.get(id);
       if (!previous || JSON.stringify(previous) === JSON.stringify(settings)) continue;
-      const restart = requiresVmRestart(previous, settings);
-      void browser.runtime.sendMessage({ type: 'vm-settings-changed', vmId: id, settings: { sound: settings.sound, session: settings.session }, restart }).catch(() => {});
+      void browser.runtime.sendMessage({ type: 'vm-settings-changed', vmId: id, settings }).catch(() => {});
     }
   });
 

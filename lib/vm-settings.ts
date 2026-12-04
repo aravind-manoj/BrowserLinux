@@ -1,13 +1,9 @@
 import { browser } from 'wxt/browser';
-import { vmImages, type VmImageId } from './unkernel-release';
-import { findVmImage } from './vm-images';
+import { findBootFiles, type BootSettings } from './boot-library';
+import { guestResourceLimits, minimumGuestMemoryMiB, type HostResources } from './host-resources';
+import { distroName } from './unkernel-release';
 
 export const bootModeLabels = { normal: 'Normal', safe: 'Safe mode', recovery: 'Unkernel recovery shell' } as const;
-
-export interface VmImageSettings {
-  id: VmImageId;
-  boot: keyof typeof bootModeLabels;
-}
 
 export interface NetworkSettings {
   mode: 'offline' | 'tailscale' | 'wisp';
@@ -24,7 +20,7 @@ export interface NetworkSettings {
 export interface VmSettings {
   cpu: { cores: number; jit: boolean; verbose: boolean; cmdline: string };
   memory: { mib: number; allowFallback: boolean };
-  image: VmImageSettings;
+  boot: BootSettings;
   storage: { enabled: boolean; gib: number };
   network: NetworkSettings;
   display: {
@@ -37,17 +33,15 @@ export interface VmSettings {
   session: { idleSeconds: number };
 }
 
-export const cpuChoices = [1, 2, 4, 8, 16] as const;
-export const memoryChoices = [64, 128, 256, 384, 512, 768, 1024, 1536, 2048, 3072, 4096] as const;
 export const displayResolutions = ['640x480', '800x600', '1024x768', '1280x720', '1600x900', '1920x1080'] as const;
 export const gibibyte = 1024 ** 3;
 export const minimumDiskGiB = 4;
 
 export function createVmSettings(): VmSettings {
   return {
-    cpu: { cores: 2, jit: true, verbose: false, cmdline: '' },
-    memory: { mib: 2048, allowFallback: true },
-    image: { id: 'debian', boot: 'normal' },
+    cpu: { cores: 1, jit: true, verbose: false, cmdline: '' },
+    memory: { mib: 512, allowFallback: true },
+    boot: { kernel: '', image: '', mode: 'normal' },
     storage: { enabled: true, gib: minimumDiskGiB },
     network: {
       mode: 'offline', wispServers: '', tailscaleWithWisp: false, exitNode: '',
@@ -85,20 +79,20 @@ export function withoutVmAuthKey(settings: VmSettings): VmSettings {
   return settings.network.authKey ? { ...settings, network: { ...settings.network, authKey: '' } } : settings;
 }
 
-export function requiresVmRestart(previous: VmSettings, next: VmSettings) {
-  const hardware = ['cpu', 'memory', 'image', 'storage', 'display', 'serial', 'bluetooth', 'usb'] as const;
+export function requiresVmReboot(previous: VmSettings, next: VmSettings) {
+  const hardware = ['cpu', 'memory', 'boot', 'storage', 'display', 'serial', 'bluetooth', 'usb'] as const;
   return hardware.some((section) => JSON.stringify(previous[section]) !== JSON.stringify(next[section]))
     || (['playback', 'microphone', 'camera'] as const).some((device) => previous.sound[device] !== next.sound[device])
     || JSON.stringify(withoutVmAuthKey(previous).network) !== JSON.stringify(withoutVmAuthKey(next).network)
     || (!!next.network.authKey && next.network.authKey !== previous.network.authKey);
 }
 
-export function vmImageLabel(image: VmImageSettings) {
-  return image.boot === 'recovery' ? bootModeLabels.recovery : vmImages[image.id].name;
+export function vmImageLabel(boot: BootSettings) {
+  return boot.mode === 'recovery' ? bootModeLabels.recovery : distroName(boot.image) || 'Choose an image';
 }
 
 export function formatRam(mib: number) {
-  return mib >= 1024 ? `${mib / 1024} GiB` : `${mib} MiB`;
+  return mib >= 1024 && mib % 512 === 0 ? `${mib / 1024} GiB` : `${mib} MiB`;
 }
 
 export function splitList(value: string) {
@@ -106,16 +100,20 @@ export function splitList(value: string) {
 }
 
 export class VmSettingsError extends Error {
-  constructor(readonly section: 'compute' | 'image' | 'storage' | 'network' | 'bluetooth', message: string) {
+  constructor(readonly section: 'compute' | 'boot' | 'storage' | 'network' | 'bluetooth', message: string) {
     super(message);
   }
 }
 
-export async function loadBootImage(image: VmImageSettings) {
-  if (image.boot === 'recovery') return;
-  const file = await findVmImage(image.id);
-  if (!file) throw new VmSettingsError('image', `Download ${vmImages[image.id].name} in Extension Settings → Images.`);
-  return file;
+export async function loadBootFiles(boot: BootSettings) {
+  if (!boot.kernel) throw new VmSettingsError('boot', 'Choose a kernel version in Boot.');
+  const { kernel, image } = await findBootFiles(boot);
+  if (!kernel) throw new VmSettingsError('boot', `Download unkernel ${boot.kernel} in Extension Settings → Kernels.`);
+  if (boot.mode !== 'recovery') {
+    if (!boot.image) throw new VmSettingsError('boot', 'Choose a Linux image in Boot.');
+    if (!image) throw new VmSettingsError('boot', `Download ${distroName(boot.image)} for this kernel in Extension Settings → Images.`);
+  }
+  return { kernel, image };
 }
 
 function isValidExitNode(name: string) {
@@ -165,13 +163,18 @@ function prepareNetwork(input: NetworkSettings): NetworkSettings {
   return network;
 }
 
-export function prepareVmSettings(settings: VmSettings): VmSettings {
-  if (!cpuChoices.some((cores) => cores === settings.cpu.cores)) {
-    throw new VmSettingsError('compute', 'Select a supported virtual CPU count.');
+export function validateGuestResources(cpus: number, memoryMiB: number, host?: HostResources) {
+  const limits = guestResourceLimits(host);
+  if (!Number.isSafeInteger(cpus) || cpus < 1 || cpus > limits.cpus) {
+    throw new VmSettingsError('compute', `Enter a whole vCPU count from 1 to ${limits.cpus}.`);
   }
-  if (!memoryChoices.some((mib) => mib === settings.memory.mib)) {
-    throw new VmSettingsError('compute', 'Select a supported RAM size.');
+  if (!Number.isSafeInteger(memoryMiB) || memoryMiB < minimumGuestMemoryMiB || memoryMiB > limits.memoryMiB) {
+    throw new VmSettingsError('compute', `Enter a whole RAM size from ${minimumGuestMemoryMiB} to ${limits.memoryMiB} MiB.`);
   }
+}
+
+export function prepareVmSettings(settings: VmSettings, host?: HostResources): VmSettings {
+  validateGuestResources(settings.cpu.cores, settings.memory.mib, host);
   if (!Number.isFinite(settings.storage.gib) || settings.storage.gib < minimumDiskGiB || settings.storage.gib > 1024) {
     throw new VmSettingsError('storage', `Enter a data disk capacity between ${minimumDiskGiB} and 1024 GiB.`);
   }

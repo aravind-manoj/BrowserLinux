@@ -13,7 +13,7 @@ export const defaultGlobalSettings: GlobalSettings = {
   terminal: { fontSize: 13, theme: 'auto' },
   keyboard: { shortcuts: true },
   startup: { openConsole: false },
-  resources: { maxRunning: 2, maxCpus: 0, maxMemoryMiB: 0 },
+  resources: { maxRunning: 4, maxCpus: 0, maxMemoryMiB: 0 },
 };
 
 export const globalSettingsKey = 'globalSettings';

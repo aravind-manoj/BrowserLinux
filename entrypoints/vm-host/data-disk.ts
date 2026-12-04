@@ -55,7 +55,7 @@ function diskJob<Result extends Blob | number>(job: DiskJob): Promise<Result> {
   });
 }
 
-export function withStoppedDisk<T>(vmId: string, task: () => Promise<T>) {
+export async function withStoppedDisk<T>(vmId: string, task: () => Promise<T>) {
   return navigator.locks.request(vmStorageName(vmId), { ifAvailable: true }, (lock) => {
     if (!lock) throw new Error('The VM or one of its disk operations is still running.');
     return task();
@@ -64,7 +64,7 @@ export function withStoppedDisk<T>(vmId: string, task: () => Promise<T>) {
 
 export async function exportDisk(vmId: string, vm?: WorkerKernel) {
   if (vm?.disks[0]) {
-    if (!(await vm.sync({ timeout: 10_000 }))) throw new Error('The guest could not confirm the disk was synced. Stop the VM and try again.');
+    if (!(await vm.sync({ timeout: 10_000 }))) throw new Error('The guest could not confirm the disk was synced. Power off the VM and try again.');
     const sdk = await loadUnkernel();
     return sdk.gzipBlob((await vm.exportDisk(0)).parts);
   }

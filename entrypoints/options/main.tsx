@@ -1,23 +1,26 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Disc3, Gauge, Info, Keyboard, Palette, Power } from 'lucide-react';
+import { Cpu, Disc3, Gauge, Info, Keyboard, Palette, Power } from 'lucide-react';
 import { BrandLogo } from '@/components/brand-logo';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { OpenVmManagerButton } from '@/components/open-vm-manager-button';
-import { CountSelect, SettingRow, SettingsGroup, SettingsMenuButton, Toggle } from '@/components/settings-controls';
+import { CountSelect, SettingRow, SettingsAlert, SettingsGroup, SettingsMenuButton, Toggle } from '@/components/settings-controls';
 import { defaultGlobalSettings, loadGlobalSettings, saveGlobalSettings, type GlobalSettings } from '@/lib/global-settings';
 import { useExtensionTheme, useVmShortcuts } from '@/lib/use-settings';
+import type { Feedback } from '@/lib/use-vm-action';
 import { cn } from '@/lib/utils';
 import { errorMessage } from '@/lib/vm-protocol';
 import { AboutSettings } from './about';
 import { ImageSettings } from './image-settings';
+import { KernelSettings } from './kernel-settings';
 import '@/styles/global.css';
 
 const categories = [
   { id: 'appearance', label: 'Appearance', icon: Palette, description: 'Choose the extension theme and console appearance.' },
-  { id: 'images', label: 'Images', icon: Disc3, description: 'Download Linux images from Unkernel releases and store them for VMs to share.' },
+  { id: 'kernels', label: 'Kernels', icon: Cpu, description: 'Download kernel versions from unkernel releases.' },
+  { id: 'images', label: 'Images', icon: Disc3, description: 'Download linux images from the matching unkernel release.' },
   { id: 'resources', label: 'Resources', icon: Gauge, description: 'Set the combined resource budget for active virtual machines.' },
   { id: 'startup', label: 'Startup', icon: Power, description: 'Choose what opens when a virtual machine starts.' },
   { id: 'keyboard', label: 'Keyboard', icon: Keyboard, description: 'Manage shortcuts for BrowserLinux pages.' },
@@ -29,29 +32,44 @@ const fontSizes = [11, 12, 13, 14, 15, 16, 18, 20, 22, 24];
 
 function Options() {
   const [category, setCategory] = useState<Category>(() => categories.find(({ id }) => `#${id}` === location.hash)?.id ?? 'appearance');
+  const [imageKernel, setImageKernel] = useState(() => new URLSearchParams(location.search).get('kernel') ?? '');
   const [settings, setSettings] = useState(defaultGlobalSettings);
   const [saved, setSaved] = useState<GlobalSettings>();
-  const [feedback, setFeedback] = useState<{ error: boolean; text: string }>();
+  const [feedback, setFeedback] = useState<Feedback>();
+  const [loadError, setLoadError] = useState('');
   const [saving, setSaving] = useState(false);
   const selected = categories.find(({ id }) => id === category)!;
+  const libraryPage = category === 'kernels' || category === 'images';
   const dirty = !!saved && saved !== settings && JSON.stringify(saved) !== JSON.stringify(settings);
+  const success = feedback?.error ? undefined : feedback?.text;
   const { appearance, terminal, keyboard, startup, resources } = settings;
   useExtensionTheme(appearance.theme);
   useVmShortcuts(saved?.keyboard.shortcuts ?? true);
 
   useEffect(() => {
     void loadGlobalSettings().then((current) => { setSettings(current); setSaved(current); })
-      .catch((error: unknown) => setFeedback({ error: true, text: errorMessage(error) }));
+      .catch((error: unknown) => setLoadError(errorMessage(error)));
   }, []);
 
-  function select(id: Category) {
+  function select(id: Category, kernel = imageKernel) {
     setCategory(id);
-    history.replaceState(null, '', '#' + id);
+    setImageKernel(kernel);
+    setFeedback(undefined);
+    const url = new URL(location.href);
+    url.hash = id;
+    if (id === 'images' && kernel) url.searchParams.set('kernel', kernel);
+    else url.searchParams.delete('kernel');
+    history.replaceState(null, '', url);
   }
 
   function update<Key extends keyof GlobalSettings>(section: Key, changes: Partial<GlobalSettings[Key]>) {
     setSettings((current) => ({ ...current, [section]: { ...current[section], ...changes } }));
     setFeedback(undefined);
+  }
+
+  function reportError(message: string) {
+    setFeedback(message ? { error: true, text: message } : undefined);
+    if (message) window.scrollTo(0, 0);
   }
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -67,7 +85,7 @@ function Options() {
       setSaved(settings);
       setFeedback({ error: false, text: 'Settings saved.' });
     } catch (error) {
-      setFeedback({ error: true, text: errorMessage(error) });
+      reportError(errorMessage(error));
     } finally {
       setSaving(false);
     }
@@ -102,14 +120,17 @@ function Options() {
             <h2 className="text-3xl font-semibold tracking-tight md:text-4xl">{selected.label}</h2>
             <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{selected.description}</p>
           </div>
+          <SettingsAlert message={feedback?.error ? feedback.text : loadError} className="mb-4" />
           {category === 'about' && <AboutSettings />}
-          {category === 'images' && <>
-            <ImageSettings />
+          {libraryPage && <>
+            {category === 'kernels' ? <KernelSettings onImages={(tag) => select('images', tag)} reportError={reportError} />
+              : <ImageSettings selectedKernel={imageKernel} onKernelChange={(tag) => select('images', tag)}
+                onKernels={() => select('kernels')} reportError={reportError} />}
             <footer className="sticky bottom-0 mt-auto flex justify-end border-t border-border bg-background py-3">
-              <OpenVmManagerButton />
+              <OpenVmManagerButton reportError={reportError} />
             </footer>
           </>}
-          {category !== 'about' && category !== 'images' && <form onSubmit={save} className="flex flex-1 flex-col">
+          {category !== 'about' && !libraryPage && <form onSubmit={save} className="flex flex-1 flex-col">
             <fieldset disabled={!saved || saving} className="grid min-w-0 gap-4 pb-6 disabled:opacity-70">
               {category === 'appearance' && <>
                 <SettingsGroup title="Workspace">
@@ -130,9 +151,9 @@ function Options() {
               </>}
               {category === 'resources' && <SettingsGroup title="Concurrent guests">
                 {resourceLimit('maxRunning', 'Maximum active VMs', 'A VM counts toward this limit while it starts, runs, or shuts down.', 1)}
-                {resourceLimit('maxCpus', 'Total vCPU limit', 'Enter 0 to use the host thread count when multiple VMs run.')}
-                {resourceLimit('maxMemoryMiB', 'Total guest RAM limit (MiB)', 'Enter 0 to use twice the recommended guest RAM when multiple VMs run.')}
-                <p className="px-4 py-3 text-xs text-muted-foreground sm:px-5">New starts and resumes use these limits. Each VM’s CPU and RAM allocation is set in the VM manager.</p>
+                {resourceLimit('maxCpus', 'Total vCPU limit', 'Enter 0 to use the host’s logical processor count.')}
+                {resourceLimit('maxMemoryMiB', 'Total guest RAM limit (MiB)', 'Enter 0 to use the host’s physical RAM capacity.')}
+                <p className="px-4 py-3 text-xs text-muted-foreground sm:px-5">Each VM’s CPU and RAM allocation is set in the VM manager.</p>
               </SettingsGroup>}
               {category === 'startup' && <SettingsGroup title="VM boot">
                 <Toggle label="Open kernel console on boot" checked={startup.openConsole} onChange={(openConsole) => update('startup', { openConsole })} />
@@ -149,12 +170,11 @@ function Options() {
               </SettingsGroup>}
             </fieldset>
             <div className="sticky bottom-0 mt-auto flex flex-wrap items-center gap-2 border-t border-border bg-background py-3">
-              <p role={feedback?.error ? 'alert' : 'status'} className={cn('min-w-36 basis-full text-xs text-muted-foreground md:flex-1 md:basis-auto',
-                dirty && 'text-warning', feedback && (feedback.error ? 'text-destructive' : 'text-success'))}>
-                {feedback?.text ?? (dirty ? 'Unsaved changes' : '')}
+              <p role="status" className={cn('min-w-36 basis-full text-xs text-muted-foreground md:flex-1 md:basis-auto', success && 'text-success')}>
+                {success ?? (dirty ? 'Unsaved changes' : '')}
               </p>
               {dirty && saved && <Button type="button" variant="outline" disabled={saving} onClick={() => { setSettings(saved); setFeedback(undefined); }}>Discard changes</Button>}
-              <OpenVmManagerButton />
+              <OpenVmManagerButton reportError={reportError} />
               <Button type="submit" disabled={!dirty || saving}>{saving ? 'Saving…' : 'Save settings'}</Button>
             </div>
           </form>}

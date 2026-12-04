@@ -3,8 +3,7 @@ import type { BootSettings } from '@/lib/boot-library';
 import { useBootLibrary } from '@/lib/use-boot-library';
 import { imageSettingsPath, kernelSettingsPath } from '@/lib/vm-route';
 import { bootModeLabels } from '@/lib/vm-settings';
-import { SettingRow, SettingsGroup } from './settings-controls';
-import { Alert, AlertDescription } from './ui/alert';
+import { SettingRow, SettingsAlert, SettingsGroup } from './settings-controls';
 import { Button } from './ui/button';
 import { NativeSelect, NativeSelectOption } from './ui/native-select';
 
@@ -16,6 +15,7 @@ export function VmBootFields({ boot, onChange }: { boot: BootSettings; onChange(
 
   return (
     <div className="grid gap-4">
+      <SettingsAlert message={error} />
       <SettingsGroup title="Kernel">
         <SettingRow label="Kernel version">
           <NativeSelect value={boot.kernel} disabled={!kernels?.length}
@@ -56,7 +56,6 @@ export function VmBootFields({ boot, onChange }: { boot: BootSettings; onChange(
           </NativeSelect>
         </SettingRow>
       </SettingsGroup>
-      {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
     </div>
   );
 }

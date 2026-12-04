@@ -2,8 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Play, Power, RotateCw } from 'lucide-react';
 import { BrandLogo } from '@/components/brand-logo';
 import { OpenVmManagerButton } from '@/components/open-vm-manager-button';
-import { SettingRow, SettingsGroup, SettingsMenuButton } from '@/components/settings-controls';
-import { Alert, AlertDescription } from '@/components/ui/alert';
+import { SettingRow, SettingsAlert, SettingsGroup, SettingsMenuButton } from '@/components/settings-controls';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -41,6 +40,11 @@ export function VmEditor({ machine }: { machine: VmRecord }) {
   const inactive = vm.phase === 'idle' || vm.phase === 'stopped' || vm.phase === 'failed' || vm.phase === 'suspended';
   const activeBoot = vm.phase === 'running' ? vm.hardware?.boot : undefined;
   const boot = activeBoot ?? machine.settings.boot;
+  const settingsError = (feedback?.error ? feedback.text : undefined) || error || vm.error
+    || (section === 'network' ? vm.tailscale?.error : undefined);
+  const rebootWarning = vm.settingsChanged && vm.phase === 'running' && !machine.deleting
+    ? 'Reboot this VM to apply saved boot, hardware, or network changes.' : undefined;
+  const success = feedback?.error ? undefined : feedback?.text;
   const { busy, perform } = useVmAction(setFeedback);
 
   useEffect(() => { document.title = `${machine.name} · BrowserLinux`; }, [machine.name]);
@@ -65,6 +69,12 @@ export function VmEditor({ machine }: { machine: VmRecord }) {
   function formError(error: unknown) {
     if (error instanceof VmSettingsError) select(error.section);
     setFeedback({ error: true, text: errorMessage(error) });
+    window.scrollTo(0, 0);
+  }
+
+  function reportManagerError(message: string) {
+    setFeedback(message ? { error: true, text: message } : undefined);
+    if (message) window.scrollTo(0, 0);
   }
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -144,6 +154,9 @@ export function VmEditor({ machine }: { machine: VmRecord }) {
             <h2 id="selected-section" className="text-3xl font-semibold tracking-tight md:text-4xl">{selected.label}</h2>
             <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{selected.description}</p>
           </div>
+          <SettingsAlert message={settingsError} className="mb-4" />
+          <SettingsAlert message={vm.diskNotice || vm.identityNotice} variant="warning" className="mb-4" />
+          <SettingsAlert message={rebootWarning} variant="warning" className="mb-4" />
           <fieldset disabled={saving} className="grid min-w-0 content-start gap-4 pb-6 disabled:opacity-70" aria-labelledby="selected-section">
             {section === 'general' ? <SettingsGroup title="Virtual machine">
               <SettingRow label="VM name">
@@ -152,18 +165,16 @@ export function VmEditor({ machine }: { machine: VmRecord }) {
             </SettingsGroup> : <VmSettingsFields section={section} settings={settings} onChange={(next) => updateDraft({ settings: next })}
               exitNodes={vm.tailscale?.exitNodes} />}
             {!machine.deleting && <LiveControls section={section} settings={settings} vmId={machine.id} vmName={machine.name} boot={boot} connection={connection} vm={vm} report={setFeedback} />}
-            {vm.settingsChanged && vm.phase === 'running' && !machine.deleting && <Alert variant="warning"><AlertDescription>Reboot this VM to apply saved boot, hardware, or network changes.</AlertDescription></Alert>}
-            {(error || vm.error || vm.diskNotice) && <Alert variant={error || vm.error ? 'destructive' : 'warning'}><AlertDescription>{error || vm.error || vm.diskNotice}</AlertDescription></Alert>}
-            {section === 'general' && <VmRemoval connection={connection} machine={machine} phase={vm.phase} disabled={busy || saving} />}
+            {section === 'general' && <VmRemoval connection={connection} machine={machine} phase={vm.phase}
+              disabled={busy || saving} feedback={feedback} report={setFeedback} />}
           </fieldset>
           <div className="sticky bottom-0 mt-auto flex flex-wrap items-center gap-2 border-t border-border bg-background py-3" aria-live="polite">
-            <p role={feedback?.error ? 'alert' : 'status'} className={cn('min-w-36 basis-full text-xs text-muted-foreground md:flex-1 md:basis-auto',
-              dirty && 'text-warning', feedback && (feedback.error ? 'text-destructive' : 'text-success'))}>
-              {feedback?.text ?? (machine.deleting ? '' : dirty ? 'Unsaved changes' : 'Boot, hardware, and network changes apply on reboot.')}
+            <p role="status" className={cn('min-w-36 basis-full text-xs text-muted-foreground md:flex-1 md:basis-auto', success && 'text-success')}>
+              {success ?? (machine.deleting ? '' : dirty ? 'Unsaved changes' : 'Boot, hardware, and network changes apply on reboot.')}
             </p>
             <div className="ml-auto flex flex-wrap justify-end gap-2">
               {dirty && <Button type="button" variant="outline" disabled={saving} onClick={() => { setDraft(undefined); setFeedback(undefined); }}>Discard changes</Button>}
-              <OpenVmManagerButton />
+              <OpenVmManagerButton reportError={reportManagerError} />
               {!machine.deleting && <Button type="submit" disabled={saving || !dirty}>{saving ? 'Saving…' : 'Save settings'}</Button>}
             </div>
           </div>

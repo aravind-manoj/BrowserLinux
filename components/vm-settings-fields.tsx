@@ -20,8 +20,8 @@ export const settingsMenu: readonly {
       label: 'Machine',
       sections: [
         { id: 'general', label: 'General', description: 'Manage the VM name, view guest details, and read kernel logs.', icon: Settings2 },
-        { id: 'boot', label: 'Boot', description: 'Choose the kernel, Linux image, and startup mode for this VM.', icon: MonitorCog },
         { id: 'compute', label: 'Compute', description: 'Virtual processors, guest RAM, and kernel execution', icon: Cpu },
+        { id: 'boot', label: 'Boot', description: 'Choose the kernel, Linux image, and startup mode for this VM.', icon: MonitorCog },
         { id: 'storage', label: 'Storage', description: 'Manage the data disk and its backups', icon: HardDrive },
         { id: 'network', label: 'Network', description: 'Guest connectivity, tailnet routing, and local servers', icon: Network },
       ],

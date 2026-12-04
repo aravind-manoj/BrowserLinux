@@ -5,12 +5,11 @@ import { createVm, vmName, vmNameLength, type VmRecord } from '@/lib/vm-catalog'
 import { startConsoleHash, vmPageUrl } from '@/lib/vm-route';
 import { allowLoginServer, createVmSettings, formatRam, loadBootFiles, prepareVmSettings, vmImageLabel, VmSettingsError, type VmSettings } from '@/lib/vm-settings';
 import { BrandLogo } from './brand-logo';
-import { Alert, AlertDescription } from './ui/alert';
 import { Button } from './ui/button';
 import { Card } from './ui/card';
 import { FlickeringGrid } from './ui/flickering-grid';
 import { Input } from './ui/input';
-import { SettingRow, SettingsGroup, SettingsMenuButton } from './settings-controls';
+import { SettingRow, SettingsAlert, SettingsGroup, SettingsMenuButton } from './settings-controls';
 import { VmSettingsFields, type SettingsSection } from './vm-settings-fields';
 
 const steps = [
@@ -100,9 +99,10 @@ export function VmWizard({ initialName }: { initialName: string }) {
     } catch (failure) {
       if (failure instanceof VmSettingsError) {
         const index = steps.findIndex(({ sections }) => (sections as readonly string[]).includes(failure.section));
-        if (index >= 0) navigate(index);
+        if (index >= 0) setStep(index);
       }
       setError(failure instanceof Error ? failure.message : 'Could not finish setup.');
+      window.scrollTo(0, 0);
     } finally {
       setSaving(false);
     }
@@ -143,6 +143,7 @@ export function VmWizard({ initialName }: { initialName: string }) {
           <div className="mx-auto max-w-3xl">
             <h2 className="text-3xl font-semibold tracking-tight sm:text-4xl">{selected.label}</h2>
             <p className="mt-2 mb-6 text-sm text-muted-foreground">{selected.description}</p>
+            <SettingsAlert message={error} className="mb-4" />
             <fieldset disabled={saving} className="grid min-w-0 gap-4">
               {step === 0 && <SettingsGroup title="Virtual machine">
                 <SettingRow label="VM name">
@@ -160,7 +161,6 @@ export function VmWizard({ initialName }: { initialName: string }) {
                 </Card>
               ) : selected.sections.map((section) => <VmSettingsFields key={section} section={section} settings={settings} onChange={(value) => { setSettings(value); setError(''); }} />)}
             </fieldset>
-            {error && <Alert variant="destructive" className="mt-3"><AlertDescription>{error}</AlertDescription></Alert>}
           </div>
         </div>
         <footer className="sticky bottom-0 z-10 bg-background px-5 md:px-9 lg:px-14">

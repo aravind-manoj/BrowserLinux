@@ -1,9 +1,11 @@
+import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   Activity, ArrowDown, ArrowRight, ArrowUpRight, Cpu, HardDrive, Monitor, Network, PanelsTopLeft, Server, Usb, type LucideIcon,
 } from 'lucide-react';
 import { BrandLogo } from '@/components/brand-logo';
 import { OpenVmManagerButton } from '@/components/open-vm-manager-button';
+import { SettingsAlert } from '@/components/settings-controls';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { unkernelRepository } from '@/lib/unkernel-release';
@@ -113,6 +115,7 @@ function UnkernelFeatures() {
 }
 
 function Welcome() {
+  const [error, setError] = useState('');
   const preferences = useGlobalPreferences();
   useExtensionTheme(preferences.appearance.theme);
 
@@ -131,8 +134,9 @@ function Welcome() {
           <p className="mt-4 max-w-lg text-base leading-relaxed text-muted-foreground">
             Create and manage ARM64 Linux virtual machines on your device with unkernel.
           </p>
+          <SettingsAlert message={error} className="mt-4" />
           <div className="mt-6 flex flex-wrap items-center gap-2.5">
-            <OpenVmManagerButton variant="default" />
+            <OpenVmManagerButton variant="default" reportError={setError} />
             <Button asChild variant="outline">
               <a href="#how-it-works">How it works<ArrowDown aria-hidden="true" /></a>
             </Button>

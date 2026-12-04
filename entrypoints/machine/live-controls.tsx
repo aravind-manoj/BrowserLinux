@@ -25,7 +25,7 @@ function NetworkControls({ connection, vm, vmId, report }: VmControlProps) {
       {vm.tailscale && (
         <SettingsGroup title="Tailnet status">
           <Actions>
-            <span className="mr-auto text-sm text-muted-foreground">{vm.tailscale.error || vm.tailscale.state.replaceAll('-', ' ')}</span>
+            <span className="mr-auto text-sm text-muted-foreground">{vm.tailscale.state.replaceAll('-', ' ')}</span>
             {url && <Button asChild variant="outline" size="sm"><a href={url} target="_blank" rel="noreferrer">Sign in to Tailscale</a></Button>}
             <ConfirmAction
               trigger={<Button type="button" size="sm" variant="outline" disabled={busy || vm.tailscale.state !== 'running'}>Sign out</Button>}

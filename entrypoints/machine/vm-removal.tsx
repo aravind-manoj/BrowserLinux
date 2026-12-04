@@ -9,16 +9,17 @@ import type { VmConnection } from '@/lib/vm-client';
 import { errorMessage, type VmState } from '@/lib/vm-protocol';
 import { downloadDiskBackup } from './disk-backup';
 
-export function VmRemoval({ connection, machine, phase, disabled }: {
+export function VmRemoval({ connection, machine, phase, disabled, feedback, report }: {
   connection?: VmConnection;
   machine: VmRecord;
   phase: VmState['phase'];
   disabled: boolean;
+  feedback?: Feedback;
+  report(feedback?: Feedback): void;
 }) {
   const [open, setOpen] = useState(false);
   const [hasDisk, setHasDisk] = useState<boolean>();
-  const [feedback, setFeedback] = useState<Feedback>();
-  const { busy, perform } = useVmAction(setFeedback);
+  const { busy, perform } = useVmAction(report);
   const canRemove = ['running', 'stopped', 'suspended', 'failed'].includes(phase);
   const blocked = !connection || busy || disabled || !canRemove;
   const { deleting, name } = machine;
@@ -29,10 +30,10 @@ export function VmRemoval({ connection, machine, phase, disabled }: {
     void connection.request({ type: 'disk-status' }).then(({ exists }) => {
       if (active) setHasDisk(exists);
     }, (failure: unknown) => {
-      if (active) setFeedback({ error: true, text: errorMessage(failure) });
+      if (active) report({ error: true, text: errorMessage(failure) });
     });
     return () => { active = false; };
-  }, [connection, deleting, open, phase]);
+  }, [connection, deleting, open, phase, report]);
 
   const status = feedback ? <p role={feedback.error ? 'alert' : 'status'} className={feedback.error ? 'text-sm text-destructive' : 'text-sm text-success'}>{feedback.text}</p>
     : busy ? <p role="status" className="text-sm text-muted-foreground">{open ? 'Exporting disk backup…' : 'Working…'}</p> : undefined;
@@ -57,7 +58,7 @@ export function VmRemoval({ connection, machine, phase, disabled }: {
               setOpen(next);
               if (next) {
                 setHasDisk(undefined);
-                setFeedback(undefined);
+                report(undefined);
               }
             }}
             title={`Delete ${name}?`}
@@ -67,18 +68,18 @@ export function VmRemoval({ connection, machine, phase, disabled }: {
             confirmDisabled={blocked}
             onConfirm={() => {
               if (!connection) return;
-              setFeedback(undefined);
+              report(undefined);
               void perform(() => connection.request({ type: 'vm-delete' }));
             }}
             detail={status ?? diskStatus}
             extra={!deleting && <Button type="button" variant="outline" disabled={blocked || !hasDisk} onClick={() => {
               if (!connection) return;
-              setFeedback(undefined);
+              report(undefined);
               void perform(() => downloadDiskBackup(connection, name), 'Disk backup exported.');
             }}>Back up disk</Button>}
           />
         </div>
-        {!open && status}
+        {!open && busy && <p role="status" className="text-sm text-muted-foreground">Working…</p>}
       </div>
     </SettingsGroup>
   );

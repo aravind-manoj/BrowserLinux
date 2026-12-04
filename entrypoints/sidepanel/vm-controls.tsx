@@ -14,7 +14,6 @@ function networkStatus({ network, tailscale }: VmState) {
   if (tailscale?.state === 'needs-login') return 'Sign-in required';
   if (tailscale?.state === 'needs-machine-auth') return `Approve ${network.hostname} in Tailscale Machines.`;
   if (tailscale?.exitNode?.usable) return `Exit node · ${tailscale.exitNode.peer?.name ?? network.exitNode}`;
-  if (tailscale?.error) return tailscale.error;
   if (tailscale?.state === 'running') return network.exitNode ? 'Exit node unavailable' : 'Tailnet connected';
   return 'Connecting to Tailscale…';
 }
@@ -32,7 +31,10 @@ export function VmControls({ machine, state, connection, onInteract }: {
   const canStart = phase === 'stopped' || phase === 'failed' || phase === 'suspended';
   const blocked = !connection || busy;
   const loginUrl = tailnetLoginUrl(state.tailscale?.authURL, state.network?.controlUrl);
-  const notice = message || state.error || state.diskNotice || state.identityNotice;
+  const showRunning = running && !machine.deleting;
+  const showNetwork = !machine.deleting && state.network && state.network.mode !== 'offline' && (running || phase === 'starting');
+  const error = message || state.error || (showNetwork ? state.tailscale?.error : undefined);
+  const notice = error || state.diskNotice || state.identityNotice;
 
   function open(page: VmPage) {
     onInteract();
@@ -48,10 +50,10 @@ export function VmControls({ machine, state, connection, onInteract }: {
     });
   }
 
-  const showRunning = running && !machine.deleting;
-
   return (
     <div className="grid gap-2 border-t px-3 py-2.5">
+      {notice && <p role="alert" className={`text-xs leading-relaxed wrap-anywhere ${error ? 'text-destructive' : 'text-warning'}`}>{notice}</p>}
+      {showRunning && state.settingsChanged && <p role="status" className="text-xs text-warning">Reboot to apply saved settings.</p>}
       <div className="grid grid-cols-3 gap-1.5 [&>button]:h-8">
         {!machine.deleting && canStart && <Button type="button" size="xs" disabled={blocked} onClick={() => control('start')}>
           <Play aria-hidden="true" />{phase === 'suspended' ? 'Resume' : 'Start'}
@@ -72,7 +74,7 @@ export function VmControls({ machine, state, connection, onInteract }: {
         </>}
       </div>
       {machine.deleting && <p role="status" className="text-xs text-muted-foreground">Open Configure to finish removing this VM.</p>}
-      {!machine.deleting && state.network && state.network.mode !== 'offline' && (running || phase === 'starting') && (
+      {showNetwork && (
         <div className="flex flex-wrap items-baseline justify-between gap-1 border-t pt-2 text-xs text-muted-foreground">
           <span>Network</span><span className="min-w-0 wrap-anywhere">{networkStatus(state)}</span>
           {loginUrl && <Button asChild variant="link" size="sm" className="h-auto basis-full justify-start px-0">
@@ -80,8 +82,6 @@ export function VmControls({ machine, state, connection, onInteract }: {
           </Button>}
         </div>
       )}
-      {showRunning && state.settingsChanged && <p className="border-t pt-2 text-xs text-warning">Reboot to apply saved settings.</p>}
-      {notice && <p role="alert" className={`text-xs leading-relaxed wrap-anywhere ${message || state.error ? 'text-destructive' : 'text-warning'}`}>{notice}</p>}
     </div>
   );
 }

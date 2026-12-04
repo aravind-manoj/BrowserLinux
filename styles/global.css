@@ -81,13 +81,8 @@
     @apply border-b bg-surface md:sticky md:top-0 md:flex md:h-dvh md:flex-col md:border-r md:border-b-0;
   }
 
-  .settings-rail [aria-current="page"] > svg,
-  .setup-steps [aria-current="step"] > span {
-    @apply text-success;
-  }
-
   .settings-layout { @apply md:grid md:grid-cols-[15.5rem_minmax(0,1fr)] lg:grid-cols-[17.5rem_minmax(0,1fr)]; }
-  .setup-layout { @apply md:grid md:grid-cols-[minmax(16rem,33vw)_minmax(0,1fr)]; }
+  .setup-layout { @apply flex flex-col md:grid md:grid-cols-[minmax(16rem,33vw)_minmax(0,1fr)]; }
 
   .setup-aside {
     @apply border-b bg-surface px-5 py-6 md:sticky md:top-0 md:h-dvh md:overflow-y-auto md:border-r md:border-b-0 md:px-7 md:py-9 lg:px-10;

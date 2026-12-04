@@ -13,7 +13,7 @@ export function SettingsMenuButton({ current, disabled, onClick, children }: {
 }) {
   return (
     <Button type="button" variant="ghost" aria-current={current} disabled={disabled} onClick={onClick}
-      className="w-full justify-start hover:bg-background aria-[current]:bg-success/12 aria-[current]:hover:bg-success/18">
+      className="w-full justify-start hover:bg-foreground/5 aria-[current]:bg-foreground/10 aria-[current]:hover:bg-foreground/15">
       {children}
     </Button>
   );

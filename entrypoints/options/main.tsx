@@ -84,9 +84,9 @@ function Options() {
       <aside className="settings-rail">
         <div className="flex items-center gap-3 px-5 pt-6 pb-4 md:px-6 md:pt-8">
           <BrandLogo />
-          <h1 className="text-xl font-semibold tracking-tight">Settings</h1>
+          <h1 className="text-xl font-semibold tracking-tight">Extension Settings</h1>
         </div>
-        <nav aria-label="Settings" className="grid grid-cols-2 gap-1 px-3 pb-4 md:block">
+        <nav aria-label="Extension Settings" className="grid grid-cols-2 gap-1 px-3 pb-4 md:block">
           {categories.map(({ id, label, icon: Icon }) => (
             <SettingsMenuButton key={id} current={id === category ? 'page' : undefined} onClick={() => select(id)}>
               <Icon aria-hidden="true" />{label}
@@ -132,7 +132,7 @@ function Options() {
               {category === 'keyboard' && <SettingsGroup title="Page shortcuts">
                 <Toggle label="Enable extension shortcuts" hint="VM actions target the selected machine or the machine attached to the current tab." checked={keyboard.shortcuts} onChange={(shortcuts) => update('keyboard', { shortcuts })} />
                 <dl className="grid gap-2 px-4 py-3.5 text-sm sm:px-5">
-                  {Object.entries({ 'Settings': 'S', 'Kernel console': 'C', 'Guest display': 'D' }).map(([label, key]) => (
+                  {Object.entries({ 'Extension Settings': 'S', 'Kernel console': 'C', 'Guest display': 'D' }).map(([label, key]) => (
                     <div key={key} className="flex items-center justify-between gap-3">
                       <dt>{label}</dt><dd><kbd className="rounded border border-border bg-background px-2 py-0.5 font-mono text-xs text-muted-foreground">Ctrl + Alt + {key}</kbd></dd>
                     </div>

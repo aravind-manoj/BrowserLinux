@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { ArrowUpRight, CircleAlert, Plus, Search, Server, Settings } from 'lucide-react';
+import { ArrowUpRight, ChevronDown, CircleAlert, Plus, Search, Server, Settings } from 'lucide-react';
+import { Collapsible } from 'radix-ui';
 import { browser } from 'wxt/browser';
 import { BrandLogo } from '@/components/brand-logo';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -23,6 +24,7 @@ function SidePanel() {
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState<Record<string, VmState>>({});
   const [message, setMessage] = useState('');
+  const resultsRef = useRef<HTMLDivElement>(null);
   const { catalog, error } = useVmCatalog();
   const preferences = useGlobalPreferences();
   const { connection, error: hostError } = useVmView('manager', (event) => {
@@ -50,41 +52,48 @@ function SidePanel() {
   return (
     <main className="flex h-dvh min-w-0 flex-col">
       <header className="flex shrink-0 items-center justify-between gap-3 border-b bg-background px-4 py-2.5">
-        <BrandLogo label="BrowserLinux" className="-ml-1 size-10" />
+        <BrandLogo label="BrowserLinux" className="size-10" />
         <Button type="button" variant="outline" size="icon" aria-label="Settings" title="Settings"
           onClick={() => void browser.runtime.openOptionsPage().catch(report)}>
           <Settings className="size-4.5" aria-hidden="true" />
         </Button>
       </header>
 
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4">
-        <div className="mx-auto max-w-xl">
-          <Button type="button" className="group relative isolate grid h-auto min-h-21 w-full grid-cols-[auto_minmax(0,1fr)_auto] gap-3 overflow-hidden rounded-xl px-3.5 py-3.5 text-left"
-            onClick={() => void browser.tabs.create({ url: browser.runtime.getURL('/machine.html') }).catch(report)}>
-            <FlickeringGrid className="-z-10 text-primary-foreground" maxOpacity={0.24} />
-            <span className="grid size-11 shrink-0 place-items-center rounded-lg bg-primary-foreground/10">
-              <Plus className="size-5" aria-hidden="true" />
-            </span>
-            <span className="min-w-0 whitespace-normal">
-              <span className="block text-base leading-tight font-semibold">Create VM</span>
-              <span className="mt-1 block text-xs leading-snug font-normal text-primary-foreground/90">Set up a new Debian machine</span>
-            </span>
-            <ArrowUpRight aria-hidden="true" className="self-start motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5 motion-safe:group-hover:-translate-y-0.5" />
-          </Button>
+      <section className="flex min-h-0 flex-1 flex-col" aria-labelledby="machine-list-title">
+        <div className="shrink-0 px-4 pt-4 pb-3">
+          <div className="mx-auto max-w-xl">
+            <Button type="button" className="group relative isolate grid h-auto min-h-21 w-full grid-cols-[auto_minmax(0,1fr)_auto] gap-3 overflow-hidden rounded-xl px-3.5 py-3.5 text-left"
+              onClick={() => void browser.tabs.create({ url: browser.runtime.getURL('/machine.html') }).catch(report)}>
+              <FlickeringGrid className="-z-10 text-primary-foreground" maxOpacity={0.24} />
+              <span className="grid size-11 shrink-0 place-items-center rounded-lg bg-primary-foreground/10">
+                <Plus className="size-5" aria-hidden="true" />
+              </span>
+              <span className="min-w-0 whitespace-normal">
+                <span className="block text-base leading-tight font-semibold">Create VM</span>
+                <span className="mt-1 block text-xs leading-snug font-normal text-primary-foreground/90">Set up a new Debian machine</span>
+              </span>
+              <ArrowUpRight aria-hidden="true" className="self-start motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5 motion-safe:group-hover:-translate-y-0.5" />
+            </Button>
 
-          <section className="mt-6" aria-labelledby="machine-list-title">
-            <h1 id="machine-list-title" className="mb-2.5 text-sm leading-none font-semibold">Virtual machines</h1>
-            <div className="group relative mb-3">
+            <h1 id="machine-list-title" className="mt-6 mb-2.5 text-sm leading-none font-semibold">Virtual Machines</h1>
+            <div className="group relative">
               <Search aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground group-focus-within:text-primary" />
               <Input type="search" aria-label="Search virtual machines" placeholder="Search virtual machines" value={query}
-                onChange={(event) => setQuery(event.target.value)} className="pl-9" />
+                onChange={(event) => {
+                  setQuery(event.target.value);
+                  resultsRef.current?.scrollTo(0, 0);
+                }} className="bg-surface pl-9" />
             </div>
+          </div>
+        </div>
+        <div ref={resultsRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-4">
+          <div className="mx-auto max-w-xl">
             {notice && <Alert variant="destructive" className="mb-3">
               <CircleAlert aria-hidden="true" /><AlertDescription className="wrap-anywhere">{notice}</AlertDescription>
             </Alert>}
             {!catalog && !error && <p className="py-2 text-sm text-muted-foreground" role="status">Loading virtual machines…</p>}
             {catalog && !visible.length && (
-              <Card className="items-center gap-2 border-dashed px-4 py-7 text-center shadow-none">
+              <Card className="items-center gap-2 border-dashed bg-surface px-4 py-7 text-center shadow-none">
                 {search ? <Search className="size-5 text-muted-foreground" aria-hidden="true" /> : <Server className="size-5 text-primary" aria-hidden="true" />}
                 <p className="text-sm font-medium">{search ? 'No matching virtual machines' : 'No virtual machines yet'}</p>
                 <p className="text-xs text-muted-foreground">{search ? 'Try a different machine name.' : 'Create a VM to get started with Debian.'}</p>
@@ -99,24 +108,36 @@ function SidePanel() {
                 const title = 'machine-' + machine.id;
                 return (
                   <li key={machine.id} className="min-w-0">
-                    <Card role="group" aria-labelledby={title} data-phase={state.phase}
-                      className="gap-0 py-0 shadow-none data-[phase=running]:border-success/30 data-[phase=suspended]:border-warning/25 data-[phase=failed]:border-destructive/35">
-                      <div className="flex items-start justify-between gap-2 px-3 py-3">
-                        <div className="min-w-0">
-                          <h2 id={title} className="truncate text-sm leading-tight font-semibold" title={machine.name}>{machine.name}</h2>
-                          <p className="mt-1 font-mono text-[11px] text-muted-foreground">{cpus} {cpus === 1 ? 'vCPU' : 'vCPUs'} · {formatRam(ram)}</p>
+                    <Collapsible.Root asChild>
+                      <Card role="group" aria-labelledby={title} className="gap-0 bg-surface py-0 shadow-none">
+                        <div className="relative flex items-center gap-2 px-3 py-3" title={machine.name}>
+                          <div className="min-w-0 flex-1">
+                            <h2 id={title} className="truncate text-sm leading-tight font-semibold">{machine.name}</h2>
+                            <div className="mt-0.5 flex flex-wrap items-center justify-between gap-x-2">
+                              <p className="font-mono text-[11px] text-muted-foreground">{cpus} {cpus === 1 ? 'vCPU' : 'vCPUs'} · {formatRam(ram)}</p>
+                            </div>
+                          </div>
+                          <VmStatus phase={state.phase} deleting={machine.deleting} />
+                          <Collapsible.Trigger asChild>
+                            <Button type="button" variant="ghost" size="icon-sm" aria-label={`${machine.name} controls`}
+                              className="group -mr-1 text-muted-foreground after:absolute after:inset-0">
+                              <ChevronDown aria-hidden="true" className="motion-safe:transition-transform group-data-[state=open]:rotate-180" />
+                            </Button>
+                          </Collapsible.Trigger>
                         </div>
-                        <VmStatus phase={state.phase} deleting={machine.deleting} />
-                      </div>
-                      <VmControls machine={machine} state={state} connection={connection} onInteract={() => setActiveId(machine.id)} />
-                    </Card>
+                        {/* Keep pending actions and their messages when the card is collapsed. */}
+                        <Collapsible.Content forceMount className="data-[state=closed]:hidden">
+                          <VmControls machine={machine} state={state} connection={connection} onInteract={() => setActiveId(machine.id)} />
+                        </Collapsible.Content>
+                      </Card>
+                    </Collapsible.Root>
                   </li>
                 );
               })}
             </ul>}
-          </section>
+          </div>
         </div>
-      </div>
+      </section>
 
       <footer className="shrink-0 border-t bg-background px-4 py-2.5">
         <p role="status" className="mx-auto max-w-xl text-xs text-muted-foreground tabular-nums">

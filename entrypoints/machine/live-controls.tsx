@@ -5,10 +5,12 @@ import { SettingsGroup } from '@/components/settings-controls';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import type { SettingsSection } from '@/components/vm-settings-fields';
-import { unkernelReleaseUrl, unkernelVersion } from '@/lib/unkernel-release';
+import type { BootSettings } from '@/lib/boot-library';
+import { unkernelReleaseUrl } from '@/lib/unkernel-release';
+import { useVmAction } from '@/lib/use-vm-action';
 import { vmPageUrl } from '@/lib/vm-route';
-import { tailnetLoginUrl, type VmSettings } from '@/lib/vm-settings';
-import { Actions, useVmAction, type LiveControlProps } from './control-actions';
+import { tailnetLoginUrl, vmImageLabel, type VmSettings } from '@/lib/vm-settings';
+import { Actions, type LiveControlProps } from './control-actions';
 import { PeripheralControls } from './peripheral-controls';
 import { StorageControls } from './storage-controls';
 
@@ -92,16 +94,17 @@ function SessionControls({ connection, vm, vmId, report }: VmControlProps) {
   );
 }
 
-function Diagnostics({ connection, vm, vmId, imageName, report }: VmControlProps & { imageName: string }) {
+function Diagnostics({ connection, vm, vmId, boot, report }: VmControlProps & { boot: BootSettings }) {
   const [data, setData] = useState<{ log: string; cmdline?: string }>();
   const { busy, perform } = useVmAction(report);
+  const transport = vm.phase === 'running' ? vm.hardware?.transport : undefined;
   return (
     <>
       <SettingsGroup title="Guest system">
         <dl className="grid gap-3 px-4 py-4 text-sm sm:px-5">
-          <div className="flex justify-between gap-4"><dt>Image</dt><dd className="text-muted-foreground">{imageName} · ARM64</dd></div>
-          <div className="flex flex-wrap justify-between gap-4"><dt>Runtime</dt><dd><Button asChild variant="link" size="sm" className="h-auto p-0"><a href={unkernelReleaseUrl} target="_blank" rel="noreferrer">Unkernel {unkernelVersion}</a></Button></dd></div>
-          <div className="flex justify-between gap-4"><dt>Transport</dt><dd className="text-muted-foreground">{vm.hardware?.transport ?? 'VM stopped'}</dd></div>
+          <div className="flex justify-between gap-4"><dt>Image</dt><dd className="text-muted-foreground">{vmImageLabel(boot)} · ARM64</dd></div>
+          <div className="flex flex-wrap justify-between gap-4"><dt>Kernel</dt><dd><Button asChild variant="link" size="sm" className="h-auto p-0"><a href={unkernelReleaseUrl(boot.kernel)} target="_blank" rel="noreferrer">Unkernel {boot.kernel}</a></Button></dd></div>
+          <div className="flex justify-between gap-4"><dt>Transport</dt><dd className="text-muted-foreground">{transport ?? 'VM stopped'}</dd></div>
         </dl>
       </SettingsGroup>
       <SettingsGroup title="Kernel diagnostics">
@@ -109,7 +112,7 @@ function Diagnostics({ connection, vm, vmId, imageName, report }: VmControlProps
           <Button type="button" variant="outline" size="sm" disabled={!connection || busy} onClick={() => void perform(async () => {
             if (connection) setData(await connection.request({ type: 'diagnostics' }));
           })}>Read log</Button>
-          <Button type="button" variant="outline" size="sm" onClick={() => void browser.tabs.create({ url: vmPageUrl('/console.html', vmId) })}>Open console</Button>
+          <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void perform(() => browser.tabs.create({ url: vmPageUrl('/console.html', vmId) }))}>Open console</Button>
           {data?.log && <Button type="button" variant="outline" size="sm" onClick={() => void perform(() => navigator.clipboard.writeText(data.log), 'Copied the kernel log.')}>Copy log</Button>}
         </Actions>
         {data && <pre className="max-h-96 overflow-auto p-4 font-mono text-xs wrap-anywhere whitespace-pre-wrap text-muted-foreground sm:px-5">{data.cmdline && data.cmdline + '\n\n'}{data.log.trim() || 'The VM has no log yet.'}</pre>}
@@ -118,13 +121,14 @@ function Diagnostics({ connection, vm, vmId, imageName, report }: VmControlProps
   );
 }
 
-export function LiveControls({ section, settings, vmName, imageName, ...props }: VmControlProps & {
+export function LiveControls({ section, settings, vmName, boot, ...props }: VmControlProps & {
   section: SettingsSection;
   settings: VmSettings;
   vmName: string;
-  imageName: string;
+  boot: BootSettings;
 }) {
   switch (section) {
+    case 'general': return <Diagnostics boot={boot} {...props} />;
     case 'storage': return <StorageControls vmName={vmName} {...props} />;
     case 'serial': case 'usb': case 'bluetooth': return <PeripheralControls key={section} kind={section} settings={settings} {...props} />;
     case 'network': return <NetworkControls {...props} />;
@@ -135,7 +139,6 @@ export function LiveControls({ section, settings, vmName, imageName, ...props }:
         <Actions><Button type="button" variant="outline" size="sm" onClick={() => void browser.tabs.create({ url: vmPageUrl('/display.html', props.vmId) })}>Open display</Button></Actions>
       </SettingsGroup>
     );
-    case 'about': return <Diagnostics imageName={imageName} {...props} />;
     default: return null;
   }
 }

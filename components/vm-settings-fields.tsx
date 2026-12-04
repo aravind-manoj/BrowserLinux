@@ -1,4 +1,4 @@
-import { Bluetooth, Cable, Cpu, Disc3, HardDrive, Info, Monitor, Moon, Network, Settings2, Usb, Volume2, type LucideIcon } from 'lucide-react';
+import { Bluetooth, Cable, Cpu, MonitorCog, HardDrive, Monitor, Moon, Network, Settings2, Usb, Volume2, type LucideIcon } from 'lucide-react';
 import type { TailscaleStatus } from 'unkernel/web';
 import {
   cpuChoices, displayResolutions, formatRam, memoryChoices, minimumDiskGiB, tailnetEnabled, type VmSettings,
@@ -7,43 +7,42 @@ import { CountSelect, SettingRow, SettingsGroup, Toggle } from './settings-contr
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { NativeSelect, NativeSelectOption } from './ui/native-select';
-import { VmImageFields } from './vm-image-fields';
+import { VmBootFields } from './vm-boot-fields';
 
 type FieldSection = Exclude<keyof VmSettings, 'cpu' | 'memory'> | 'compute';
-export type SettingsSection = FieldSection | 'general' | 'about';
+export type SettingsSection = FieldSection | 'general';
 
 export const settingsMenu: readonly {
   label: string;
   sections: readonly { id: SettingsSection; label: string; description: string; icon: LucideIcon }[];
 }[] = [
-  {
-    label: 'Machine',
-    sections: [
-      { id: 'general', label: 'General', description: 'Machine information', icon: Settings2 },
-      { id: 'image', label: 'Image', description: 'Choose the base image and startup mode for this VM.', icon: Disc3 },
-      { id: 'compute', label: 'Compute', description: 'Virtual processors, guest RAM, and kernel execution', icon: Cpu },
-      { id: 'storage', label: 'Storage', description: 'Manage the data disk and its backups', icon: HardDrive },
-      { id: 'network', label: 'Network', description: 'Guest connectivity, tailnet routing, and local servers', icon: Network },
-    ],
-  },
-  {
-    label: 'Virtual hardware',
-    sections: [
-      { id: 'display', label: 'Display', description: 'Framebuffer, guest graphics, and video decoding', icon: Monitor },
-      { id: 'sound', label: 'Sound & capture', description: 'Guest audio, microphone, and camera', icon: Volume2 },
-      { id: 'serial', label: 'Serial ports', description: 'Map browser-approved serial devices to the guest', icon: Cable },
-      { id: 'bluetooth', label: 'Bluetooth', description: 'Give the guest a Bluetooth Low Energy adapter', icon: Bluetooth },
-      { id: 'usb', label: 'USB devices', description: 'Share supported USB devices with the guest', icon: Usb },
-    ],
-  },
-  {
-    label: 'Lifecycle',
-    sections: [
-      { id: 'session', label: 'Session', description: 'Background behavior and saved sessions', icon: Moon },
-      { id: 'about', label: 'About', description: 'Bundled software and VM diagnostics', icon: Info },
-    ],
-  },
-];
+    {
+      label: 'Machine',
+      sections: [
+        { id: 'general', label: 'General', description: 'Manage the VM name, view guest details, and read kernel logs.', icon: Settings2 },
+        { id: 'boot', label: 'Boot', description: 'Choose the kernel, Linux image, and startup mode for this VM.', icon: MonitorCog },
+        { id: 'compute', label: 'Compute', description: 'Virtual processors, guest RAM, and kernel execution', icon: Cpu },
+        { id: 'storage', label: 'Storage', description: 'Manage the data disk and its backups', icon: HardDrive },
+        { id: 'network', label: 'Network', description: 'Guest connectivity, tailnet routing, and local servers', icon: Network },
+      ],
+    },
+    {
+      label: 'Virtual hardware',
+      sections: [
+        { id: 'display', label: 'Display', description: 'Framebuffer, guest graphics, and video decoding', icon: Monitor },
+        { id: 'sound', label: 'Sound & capture', description: 'Guest audio, microphone, and camera', icon: Volume2 },
+        { id: 'serial', label: 'Serial ports', description: 'Map browser-approved serial devices to the guest', icon: Cable },
+        { id: 'bluetooth', label: 'Bluetooth', description: 'Give the guest a Bluetooth Low Energy adapter', icon: Bluetooth },
+        { id: 'usb', label: 'USB devices', description: 'Share supported USB devices with the guest', icon: Usb },
+      ],
+    },
+    {
+      label: 'Lifecycle',
+      sections: [
+        { id: 'session', label: 'Session', description: 'Background behavior and saved sessions', icon: Moon },
+      ],
+    },
+  ];
 
 interface SettingsFieldsProps {
   section: FieldSection;
@@ -75,7 +74,7 @@ export function VmSettingsFields({ section, settings, onChange, exitNodes }: Set
     );
   }
 
-  const { cpu, memory, image, storage, network, display, sound, serial, bluetooth, usb, session } = settings;
+  const { cpu, memory, boot, storage, network, display, sound, serial, bluetooth, usb, session } = settings;
 
   switch (section) {
     case 'compute':
@@ -89,17 +88,17 @@ export function VmSettingsFields({ section, settings, onChange, exitNodes }: Set
           <SettingsGroup title="Kernel execution">
             <Toggle label="JIT compiler" hint="Compile frequently used ARM instructions to WebAssembly." checked={cpu.jit} onChange={(jit) => update('cpu', { jit })} />
             <Toggle label="Verbose boot" hint="Include all kernel messages in the console." checked={cpu.verbose} onChange={(verbose) => update('cpu', { verbose })} />
-            {text('Kernel command line', cpu.cmdline, (cmdline) => update('cpu', { cmdline }), { placeholder: 'console=hvc0 rdinit=/init', hint: 'Leave blank to use the bundled kernel arguments.', maxLength: 2048, code: true })}
+            {text('Kernel command line', cpu.cmdline, (cmdline) => update('cpu', { cmdline }), { placeholder: 'console=hvc0 rdinit=/init', hint: 'Leave blank to use the default kernel arguments.', maxLength: 2048, code: true })}
           </SettingsGroup>
         </div>
       );
-    case 'image':
-      return <VmImageFields image={image} onChange={(next) => update('image', next)} />;
+    case 'boot':
+      return <VmBootFields boot={boot} onChange={(next) => update('boot', next)} />;
     case 'storage':
       return (
         <SettingsGroup title="Persistent data disk">
           <Toggle label="Attach data disk" hint="Keep installed packages and files across boots. The guest can access the disk at /data." checked={storage.enabled} onChange={(enabled) => update('storage', { enabled })} />
-          <SettingRow label="Disk capacity (GiB)" hint="Grows on restart. Chrome allocates storage as the disk is written.">
+          <SettingRow label="Disk capacity (GiB)" hint="Grows on reboot. Chrome allocates storage as the disk is written.">
             <Input type="number" min={minimumDiskGiB} max={1024} step="any" disabled={!storage.enabled} value={Number.isNaN(storage.gib) ? '' : storage.gib} onChange={(event) => update('storage', { gib: event.target.valueAsNumber })} />
           </SettingRow>
         </SettingsGroup>

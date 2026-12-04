@@ -39,8 +39,16 @@ function runtimeFor(machine: MachineRef) {
 
 function connectManager({ signal, send, listen }: ViewChannel) {
   // Browsing the catalog leaves machines idle. An explicit power action keeps its VM active.
-  const controlView: View = { page: '/sidepanel.html', send: () => {} };
   let selected: VmRuntime | undefined;
+  const controlView: View = {
+    page: '/sidepanel.html',
+    send(event) {
+      if (event.type === 'error') {
+        selected?.disconnect(controlView);
+        selected = undefined;
+      }
+    },
+  };
   managers.add(send);
   const ready = machineRecords().then((records) => {
     if (signal.aborted) return;
@@ -66,10 +74,6 @@ function connectManager({ signal, send, listen }: ViewChannel) {
       vm.connect(controlView);
     }
     await vm.control(action);
-    if (action === 'delete' && selected === vm) {
-      vm.disconnect(controlView);
-      selected = undefined;
-    }
   });
 
   return () => {
@@ -113,7 +117,7 @@ function viewTarget(url: URL, target: string | undefined) {
 browser.runtime.onMessage.addListener((message, sender) => {
   if (sender.id !== browser.runtime.id) return;
   if (message?.type === 'vm-settings-changed') {
-    runtimes.get(message.vmId)?.settingsChanged(message.settings, message.restart);
+    runtimes.get(message.vmId)?.settingsChanged(message.settings);
   } else if (message?.type === 'vm-catalog-changed' && managers.size) {
     for (const machine of message.records as MachineRef[]) runtimeFor(machine);
   }

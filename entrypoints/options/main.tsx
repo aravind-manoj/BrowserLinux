@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Disc3, Gauge, Info, Keyboard, Palette, Power } from 'lucide-react';
+import { Cpu, Disc3, Gauge, Info, Keyboard, Palette, Power } from 'lucide-react';
 import { BrandLogo } from '@/components/brand-logo';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -13,11 +13,13 @@ import { cn } from '@/lib/utils';
 import { errorMessage } from '@/lib/vm-protocol';
 import { AboutSettings } from './about';
 import { ImageSettings } from './image-settings';
+import { KernelSettings } from './kernel-settings';
 import '@/styles/global.css';
 
 const categories = [
   { id: 'appearance', label: 'Appearance', icon: Palette, description: 'Choose the extension theme and console appearance.' },
-  { id: 'images', label: 'Images', icon: Disc3, description: 'Download Linux images from Unkernel releases and store them for VMs to share.' },
+  { id: 'kernels', label: 'Kernels', icon: Cpu, description: 'Download kernel versions from unkernel releases.' },
+  { id: 'images', label: 'Images', icon: Disc3, description: 'Download linux images from the matching unkernel release.' },
   { id: 'resources', label: 'Resources', icon: Gauge, description: 'Set the combined resource budget for active virtual machines.' },
   { id: 'startup', label: 'Startup', icon: Power, description: 'Choose what opens when a virtual machine starts.' },
   { id: 'keyboard', label: 'Keyboard', icon: Keyboard, description: 'Manage shortcuts for BrowserLinux pages.' },
@@ -29,11 +31,13 @@ const fontSizes = [11, 12, 13, 14, 15, 16, 18, 20, 22, 24];
 
 function Options() {
   const [category, setCategory] = useState<Category>(() => categories.find(({ id }) => `#${id}` === location.hash)?.id ?? 'appearance');
+  const [imageKernel, setImageKernel] = useState(() => new URLSearchParams(location.search).get('kernel') ?? '');
   const [settings, setSettings] = useState(defaultGlobalSettings);
   const [saved, setSaved] = useState<GlobalSettings>();
   const [feedback, setFeedback] = useState<{ error: boolean; text: string }>();
   const [saving, setSaving] = useState(false);
   const selected = categories.find(({ id }) => id === category)!;
+  const libraryPage = category === 'kernels' || category === 'images';
   const dirty = !!saved && saved !== settings && JSON.stringify(saved) !== JSON.stringify(settings);
   const { appearance, terminal, keyboard, startup, resources } = settings;
   useExtensionTheme(appearance.theme);
@@ -44,9 +48,14 @@ function Options() {
       .catch((error: unknown) => setFeedback({ error: true, text: errorMessage(error) }));
   }, []);
 
-  function select(id: Category) {
+  function select(id: Category, kernel = imageKernel) {
     setCategory(id);
-    history.replaceState(null, '', '#' + id);
+    setImageKernel(kernel);
+    const url = new URL(location.href);
+    url.hash = id;
+    if (id === 'images' && kernel) url.searchParams.set('kernel', kernel);
+    else url.searchParams.delete('kernel');
+    history.replaceState(null, '', url);
   }
 
   function update<Key extends keyof GlobalSettings>(section: Key, changes: Partial<GlobalSettings[Key]>) {
@@ -103,13 +112,14 @@ function Options() {
             <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{selected.description}</p>
           </div>
           {category === 'about' && <AboutSettings />}
-          {category === 'images' && <>
-            <ImageSettings />
+          {libraryPage && <>
+            {category === 'kernels' ? <KernelSettings onImages={(tag) => select('images', tag)} />
+              : <ImageSettings selectedKernel={imageKernel} onKernelChange={(tag) => select('images', tag)} onKernels={() => select('kernels')} />}
             <footer className="sticky bottom-0 mt-auto flex justify-end border-t border-border bg-background py-3">
               <OpenVmManagerButton />
             </footer>
           </>}
-          {category !== 'about' && category !== 'images' && <form onSubmit={save} className="flex flex-1 flex-col">
+          {category !== 'about' && !libraryPage && <form onSubmit={save} className="flex flex-1 flex-col">
             <fieldset disabled={!saved || saving} className="grid min-w-0 gap-4 pb-6 disabled:opacity-70">
               {category === 'appearance' && <>
                 <SettingsGroup title="Workspace">

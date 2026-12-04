@@ -6,7 +6,8 @@ import { loadUnkernel } from '@/lib/unkernel';
 import type { PeripheralStatus } from '@/lib/vm-protocol';
 import { splitList, type VmSettings } from '@/lib/vm-settings';
 import { pairBluetooth } from './bluetooth-picker';
-import { Actions, useVmAction, type LiveControlProps } from './control-actions';
+import { useVmAction } from '@/lib/use-vm-action';
+import { Actions, type LiveControlProps } from './control-actions';
 
 export function PeripheralControls({ connection, vm, report, kind, settings }: LiveControlProps & {
   kind: 'serial' | 'usb' | 'bluetooth'; settings: Pick<VmSettings, 'bluetooth'>;
@@ -111,7 +112,7 @@ export function PeripheralControls({ connection, vm, report, kind, settings }: L
         <Button type="button" variant="outline" size="sm" disabled={!canConnect || busy || (kind !== 'bluetooth' && slots.every((item) => item.attached))} onClick={connectDevice}>
           {kind === 'bluetooth' ? 'Pair device…' : 'Connect device…'}
         </Button>
-        <span className="text-xs text-muted-foreground">{blocker || (!running ? 'Start the VM to connect devices.' : !active ? 'Enable the controller and restart the VM.' : '')}</span>
+        <span className="text-xs text-muted-foreground">{blocker || (!running ? 'Start the VM to connect devices.' : !active ? 'Enable the controller and reboot the VM.' : '')}</span>
       </Actions>
       {kind === 'bluetooth' && !!sdk?.webBluetooth() && !sdk.webBluetooth()?.getDevices && (
         <p className="px-4 py-3 text-xs text-muted-foreground sm:px-5">Keep this Settings tab open while the VM uses the Bluetooth connection.</p>

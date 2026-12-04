@@ -7,7 +7,6 @@ import {
 import { isVmId } from '@/lib/vm-id';
 import { errorMessage } from '@/lib/vm-protocol';
 import { vmPageUrl } from '@/lib/vm-route';
-import { requiresVmRestart } from '@/lib/vm-settings';
 
 async function bootSettings(vmId: string) {
   const vm = await loadVm(vmId);
@@ -91,8 +90,7 @@ export default defineBackground(() => {
     for (const { id, settings } of current) {
       const previous = previousSettings.get(id);
       if (!previous || JSON.stringify(previous) === JSON.stringify(settings)) continue;
-      const restart = requiresVmRestart(previous, settings);
-      void browser.runtime.sendMessage({ type: 'vm-settings-changed', vmId: id, settings: { sound: settings.sound, session: settings.session }, restart }).catch(() => {});
+      void browser.runtime.sendMessage({ type: 'vm-settings-changed', vmId: id, settings }).catch(() => {});
     }
   });
 

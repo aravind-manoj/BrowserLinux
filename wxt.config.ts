@@ -16,6 +16,7 @@ export default defineConfig({
     permissions: ['offscreen', 'storage', 'unlimitedStorage'],
     host_permissions: [
       'https://controlplane.tailscale.com/*',
+      'https://api.github.com/*',
       'https://github.com/*',
       'https://release-assets.githubusercontent.com/*',
     ],

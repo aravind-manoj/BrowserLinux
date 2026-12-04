@@ -5,7 +5,7 @@ import {
 } from '@/components/ui/alert-dialog';
 
 export function ConfirmAction({
-  trigger, open, onOpenChange, title, description, confirmLabel, onConfirm, extra,
+  trigger, open, onOpenChange, title, description, confirmLabel, confirmDisabled, onConfirm, detail, extra,
 }: {
   trigger?: ReactElement;
   open?: boolean;
@@ -13,7 +13,9 @@ export function ConfirmAction({
   title: string;
   description: string;
   confirmLabel: string;
+  confirmDisabled?: boolean;
   onConfirm(): void;
+  detail?: ReactNode;
   extra?: ReactNode;
 }) {
   return (
@@ -24,10 +26,11 @@ export function ConfirmAction({
           <AlertDialogTitle className="wrap-anywhere">{title}</AlertDialogTitle>
           <AlertDialogDescription>{description}</AlertDialogDescription>
         </AlertDialogHeader>
+        {detail}
         <AlertDialogFooter className="flex-wrap">
           {extra}
           <AlertDialogCancel>Cancel</AlertDialogCancel>
-          <AlertDialogAction variant="destructive" onClick={onConfirm}>{confirmLabel}</AlertDialogAction>
+          <AlertDialogAction variant="destructive" disabled={confirmDisabled} onClick={onConfirm}>{confirmLabel}</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

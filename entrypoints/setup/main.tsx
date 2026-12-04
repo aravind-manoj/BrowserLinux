@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { unkernelRepository } from '@/lib/unkernel-release';
 import { useExtensionTheme, useGlobalPreferences } from '@/lib/use-settings';
-import { imageSettingsPath } from '@/lib/vm-route';
+import { kernelSettingsPath } from '@/lib/vm-route';
 import '@/styles/global.css';
 
 interface Feature {
@@ -27,7 +27,7 @@ const browserLinuxFeatures = [
 const runtimeFlow = [
   { icon: PanelsTopLeft, title: 'Chrome extension views', description: 'Manage VMs in the side panel. Console and Display tabs connect to the same guest.' },
   { icon: Activity, title: 'Background VM host', description: 'A hidden extension page supervises the workers independently of your visible tabs.' },
-  { icon: Cpu, title: 'Linux in a Web Worker', description: 'Unkernel boots the selected image from your Chrome profile. Each VM has its own data disk and saved session.' },
+  { icon: Cpu, title: 'Linux in a Web Worker', description: 'Each VM boots its chosen kernel and image from your Chrome profile and has its own disk and saved session.' },
 ] satisfies Feature[];
 
 const unkernelFeatures = [
@@ -129,7 +129,7 @@ function Welcome() {
             Run Linux in Chrome
           </h1>
           <p className="mt-4 max-w-lg text-base leading-relaxed text-muted-foreground">
-            Create and manage ARM64 Linux virtual machines on your device with the bundled Unkernel runtime.
+            Create and manage ARM64 Linux virtual machines on your device with unkernel.
           </p>
           <div className="mt-6 flex flex-wrap items-center gap-2.5">
             <OpenVmManagerButton variant="default" />
@@ -142,13 +142,13 @@ function Welcome() {
           <h2 className="text-base font-semibold">Start your first VM</h2>
           <ol className="ml-5 list-decimal space-y-3 text-sm leading-relaxed text-muted-foreground marker:font-mono">
             <li className="pl-1">
-              Download a Linux image in <a href={imageSettingsPath} target="_blank" rel="noreferrer" className="font-medium text-foreground underline underline-offset-4">Extension Settings</a>.
+              Download an unkernel version in <a href={kernelSettingsPath} target="_blank" rel="noreferrer" className="font-medium text-foreground underline underline-offset-4">Extension Settings</a>, then download a linux image for it under <strong className="font-medium text-foreground">Images</strong>.
             </li>
             <li className="pl-1">
-              Choose <strong className="font-medium text-foreground">Create VM</strong> in the side panel. Select your downloaded image and configure the machine.
+              Choose <strong className="font-medium text-foreground">Create VM</strong> in the side panel and select the downloaded kernel and image under <strong className="font-medium text-foreground">Boot</strong>.
             </li>
             <li className="pl-1">
-              Click <strong className="font-medium text-foreground">Start</strong>, then open <strong className="font-medium text-foreground">Console</strong> for a
+              Click <strong className="font-medium text-foreground">Start</strong> to boot the VM, then open <strong className="font-medium text-foreground">Console</strong> for a
               shell or <strong className="font-medium text-foreground">Display</strong> for the guest screen.
             </li>
           </ol>

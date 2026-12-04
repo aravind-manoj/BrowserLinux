@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { Monitor, Pause, Play, Power, RotateCw, SlidersHorizontal, Terminal, Trash2 } from 'lucide-react';
+import { Monitor, Pause, Play, Power, RotateCw, SlidersHorizontal, Terminal } from 'lucide-react';
 import { browser } from 'wxt/browser';
-import { ConfirmAction } from '@/components/confirm-action';
 import { Button } from '@/components/ui/button';
+import { useVmAction } from '@/lib/use-vm-action';
 import type { VmRecord } from '@/lib/vm-catalog';
 import type { VmConnection } from '@/lib/vm-client';
 import { errorMessage, type VmControlAction, type VmState } from '@/lib/vm-protocol';
@@ -25,84 +25,54 @@ export function VmControls({ machine, state, connection, onInteract }: {
   connection?: VmConnection;
   onInteract(): void;
 }) {
-  const [working, setWorking] = useState(false);
   const [message, setMessage] = useState('');
+  const { busy, perform } = useVmAction(({ text }) => setMessage(text));
   const { phase } = state;
   const running = phase === 'running';
   const canStart = phase === 'stopped' || phase === 'failed' || phase === 'suspended';
-  const blocked = !connection || working;
+  const blocked = !connection || busy;
   const loginUrl = tailnetLoginUrl(state.tailscale?.authURL, state.network?.controlUrl);
   const notice = message || state.error || state.diskNotice || state.identityNotice;
 
-  function open(page: VmPage, section = '') {
+  function open(page: VmPage) {
     onInteract();
-    void browser.tabs.create({ url: vmPageUrl(page, machine.id) + section }).catch((failure: unknown) => setMessage(errorMessage(failure)));
+    void browser.tabs.create({ url: vmPageUrl(page, machine.id) }).catch((failure: unknown) => setMessage(errorMessage(failure)));
   }
 
-  async function perform(action: VmControlAction) {
-    if (!connection || working) return;
-    onInteract();
-    setWorking(true);
-    setMessage('');
-    try {
+  function control(action: VmControlAction) {
+    if (!connection) return;
+    void perform(async () => {
+      onInteract();
+      setMessage('');
       await connection.request({ type: 'vm-control', vmId: machine.id, action });
-    } catch (failure) {
-      setMessage(errorMessage(failure));
-    } finally {
-      setWorking(false);
-    }
+    });
   }
 
-  if (machine.deleting) {
-    return (
-      <div className="grid gap-2 border-t px-3 py-2.5">
-        <p className="text-xs text-muted-foreground" role={notice ? 'alert' : 'status'}>{notice || 'Removing the VM and its disk…'}</p>
-        {!working && <Button type="button" size="sm" variant="destructive-outline" className="justify-self-start" disabled={blocked} onClick={() => void perform('delete')}>
-          Retry removal
-        </Button>}
-      </div>
-    );
-  }
-
-  const remove = (
-    <ConfirmAction
-      trigger={
-        <Button type="button" variant="ghost" size="icon-sm" className="ml-auto text-destructive hover:bg-destructive/10 hover:text-destructive" disabled={blocked || (!running && !canStart)}
-          aria-label="Delete VM" title="Delete VM">
-          <Trash2 aria-hidden="true" />
-        </Button>
-      }
-      title={`Delete ${machine.name}?`}
-      description="This permanently deletes the VM’s disk and saved session."
-      confirmLabel="Delete VM and disk"
-      onConfirm={() => void perform('delete')}
-      extra={<Button type="button" variant="outline" onClick={() => open('/machine.html', '#storage')}>Back up disk</Button>}
-    />
-  );
+  const showRunning = running && !machine.deleting;
 
   return (
     <div className="grid gap-2 border-t px-3 py-2.5">
-      <div className={running ? 'grid grid-cols-3 gap-1.5' : 'flex flex-wrap items-center gap-1.5'}>
-        {canStart && <Button type="button" size="sm" disabled={blocked} onClick={() => void perform('start')}>
+      <div className="grid grid-cols-3 gap-1.5 [&>button]:h-8">
+        {!machine.deleting && canStart && <Button type="button" size="xs" disabled={blocked} onClick={() => control('start')}>
           <Play aria-hidden="true" />{phase === 'suspended' ? 'Resume' : 'Start'}
         </Button>}
-        {running && <>
-          <Button type="button" size="xs" className="h-8" variant="outline" onClick={() => open('/console.html')}><Terminal aria-hidden="true" />Console</Button>
-          <Button type="button" size="xs" className="h-8" variant="outline" disabled={!state.hardware?.display} title={state.hardware?.display ? undefined : 'Enable the virtual screen under Display'} onClick={() => open('/display.html')}>
+        {showRunning && <>
+          <Button type="button" size="xs" variant="outline" onClick={() => open('/console.html')}><Terminal aria-hidden="true" />Console</Button>
+          <Button type="button" size="xs" variant="outline" disabled={!state.hardware?.display} title={state.hardware?.display ? undefined : 'Enable the virtual screen under Display'} onClick={() => open('/display.html')}>
             <Monitor aria-hidden="true" />Display
           </Button>
         </>}
-        <Button type="button" size={running ? 'xs' : 'sm'} className="h-8" variant="outline" onClick={() => open('/machine.html')}>
+        <Button type="button" size="xs" variant="outline" onClick={() => open('/machine.html')}>
           <SlidersHorizontal aria-hidden="true" />Configure
         </Button>
-        {!running && remove}
+        {showRunning && <>
+          <Button type="button" size="xs" disabled={blocked} onClick={() => control('reboot')}><RotateCw aria-hidden="true" />Reboot</Button>
+          <Button type="button" size="xs" variant="warning" disabled={blocked} onClick={() => control('suspend')}><Pause aria-hidden="true" />Suspend</Button>
+          <Button type="button" size="xs" variant="destructive-outline" disabled={blocked} onClick={() => control('stop')}><Power aria-hidden="true" />Poweroff</Button>
+        </>}
       </div>
-      {running && <div className="flex flex-wrap items-center gap-1.5">
-        <Button type="button" size="sm" variant="warning" disabled={blocked} onClick={() => void perform('suspend')}><Pause aria-hidden="true" />Suspend</Button>
-        <Button type="button" size="sm" variant="destructive-outline" disabled={blocked} onClick={() => void perform('stop')}><Power aria-hidden="true" />Stop</Button>
-        {remove}
-      </div>}
-      {state.network && state.network.mode !== 'offline' && (running || phase === 'starting') && (
+      {machine.deleting && <p role="status" className="text-xs text-muted-foreground">Open Configure to finish removing this VM.</p>}
+      {!machine.deleting && state.network && state.network.mode !== 'offline' && (running || phase === 'starting') && (
         <div className="flex flex-wrap items-baseline justify-between gap-1 border-t pt-2 text-xs text-muted-foreground">
           <span>Network</span><span className="min-w-0 wrap-anywhere">{networkStatus(state)}</span>
           {loginUrl && <Button asChild variant="link" size="sm" className="h-auto basis-full justify-start px-0">
@@ -110,10 +80,7 @@ export function VmControls({ machine, state, connection, onInteract }: {
           </Button>}
         </div>
       )}
-      {running && state.settingsChanged && <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-2 text-xs text-warning">
-        <span>Restart to apply saved settings.</span>
-        <Button type="button" size="sm" variant="warning" disabled={blocked} onClick={() => void perform('restart')}><RotateCw aria-hidden="true" />Restart</Button>
-      </div>}
+      {showRunning && state.settingsChanged && <p className="border-t pt-2 text-xs text-warning">Reboot to apply saved settings.</p>}
       {notice && <p role="alert" className={`text-xs leading-relaxed wrap-anywhere ${message || state.error ? 'text-destructive' : 'text-warning'}`}>{notice}</p>}
     </div>
   );

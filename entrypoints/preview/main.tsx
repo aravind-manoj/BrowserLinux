@@ -100,12 +100,21 @@ function Preview({ vmId }: { vmId: string }) {
   const [request, setRequest] = useState({ path: '/' });
   const [html, setHtml] = useState('');
   const [status, setStatus] = useState('');
+  const [vmError, setVmError] = useState('');
   const preferences = useGlobalPreferences();
   useExtensionTheme(preferences.appearance.theme);
-  const { connection, error } = useVmView(vmId, (event) => { if (event.type === 'vm-state') setVm(event.state); });
+  const { connection, error } = useVmView(vmId, (event) => {
+    if (event.type === 'vm-state') {
+      setVm(event.state);
+      setVmError('');
+    } else if (event.type === 'error') {
+      setVmError(event.message);
+    }
+  });
+  const canLoad = !!connection && vm.phase === 'running' && !vmError;
 
   useEffect(() => {
-    if (!connection || vm.phase !== 'running') return;
+    if (!connection || !canLoad) return;
     const urls = new Set<string>();
     let active = true;
     setStatus('Loading…');
@@ -118,7 +127,7 @@ function Preview({ vmId }: { vmId: string }) {
       if (active) { setHtml(''); setStatus(errorMessage(failure)); }
     }).finally(() => { if (!active) urls.forEach(URL.revokeObjectURL); });
     return () => { active = false; urls.forEach(URL.revokeObjectURL); };
-  }, [connection, request, vm.phase]);
+  }, [connection, request, canLoad]);
 
   function navigate(event: FormEvent) {
     event.preventDefault();
@@ -131,8 +140,8 @@ function Preview({ vmId }: { vmId: string }) {
         <BrandLogo />
         <Label htmlFor="guest-path" className="font-mono text-xs text-muted-foreground">Guest port {port}</Label>
         <Input id="guest-path" className="min-w-30 flex-1 font-mono" value={path} onChange={(event) => setPath(event.target.value)} />
-        <Button type="submit" variant="outline" disabled={vm.phase !== 'running'}>Load</Button>
-        <span role="status" className="text-xs text-muted-foreground">{error || (vm.phase === 'running' ? status : 'Waiting for the VM')}</span>
+        <Button type="submit" variant="outline" disabled={!canLoad}>Load</Button>
+        <span role="status" className="text-xs text-muted-foreground">{error || vmError || vm.error || (canLoad ? status : 'Waiting for the VM')}</span>
       </form>
       <iframe
         ref={iframe}

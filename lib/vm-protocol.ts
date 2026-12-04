@@ -1,12 +1,13 @@
 import type { DisplayFrame, GattDeviceInfo, TailscaleStatus, UsbDeviceKey } from 'unkernel/web';
-import type { NetworkSettings, VmImageSettings } from './vm-settings';
+import type { BootSettings } from './boot-library';
+import type { NetworkSettings } from './vm-settings';
 
 export const vmPortPrefix = 'browserlinux-view:';
 
 export interface VmState {
   phase: 'idle' | 'starting' | 'running' | 'suspending' | 'suspended' | 'stopping' | 'stopped' | 'failed';
   network?: Pick<NetworkSettings, 'mode' | 'tailscaleWithWisp' | 'exitNode' | 'hostname' | 'controlUrl'>;
-  hardware?: { cpus: number; memoryMiB: number; image: VmImageSettings; transport: string; display: boolean; audio: boolean };
+  hardware?: { cpus: number; memoryMiB: number; boot: BootSettings; transport: string; display: boolean; audio: boolean };
   tailscale?: Pick<TailscaleStatus, 'state' | 'authURL' | 'error' | 'exitNode' | 'exitNodes'>;
   settingsChanged?: boolean;
   identityNotice?: string;
@@ -15,7 +16,7 @@ export interface VmState {
 }
 
 export const vmPhaseLabels: Record<VmState['phase'], string> = {
-  idle: 'Checking state…', starting: 'Starting…', running: 'Running', stopping: 'Stopping…',
+  idle: 'Checking state…', starting: 'Starting…', running: 'Running', stopping: 'Powering off…',
   suspending: 'Saving session…', suspended: 'Suspended', stopped: 'Powered off', failed: 'Could not start',
 };
 
@@ -44,11 +45,12 @@ export interface PeripheralStatus {
   bluetooth: { enabled: boolean; devices: { id: string; name: string; connected: boolean }[] };
 }
 
-export const vmControlActions = ['start', 'stop', 'suspend', 'restart', 'delete'] as const;
+export const vmControlActions = ['start', 'stop', 'suspend', 'reboot'] as const;
 export type VmControlAction = (typeof vmControlActions)[number];
 
 interface VmCommands {
   'vm-control': { args: { vmId: string; action: VmControlAction }; result: void };
+  'vm-delete': { args: object; result: void };
   'diagnostics': { args: object; result: { log: string; cmdline?: string } };
   'disk-status': { args: object; result: DiskStatus };
   'disk-export': { args: object; result: Blob };

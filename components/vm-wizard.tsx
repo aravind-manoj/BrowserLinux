@@ -3,7 +3,7 @@ import { ArrowLeft, ArrowRight, Check, Play, SlidersHorizontal, X } from 'lucide
 import { Dialog } from 'radix-ui';
 import { createVm, vmName, vmNameLength, type VmRecord } from '@/lib/vm-catalog';
 import { startConsoleHash, vmPageUrl } from '@/lib/vm-route';
-import { allowLoginServer, createVmSettings, formatRam, loadBootImage, prepareVmSettings, vmImageLabel, VmSettingsError, type VmSettings } from '@/lib/vm-settings';
+import { allowLoginServer, createVmSettings, formatRam, loadBootFiles, prepareVmSettings, vmImageLabel, VmSettingsError, type VmSettings } from '@/lib/vm-settings';
 import { BrandLogo } from './brand-logo';
 import { Alert, AlertDescription } from './ui/alert';
 import { Button } from './ui/button';
@@ -15,16 +15,17 @@ import { VmSettingsFields, type SettingsSection } from './vm-settings-fields';
 
 const steps = [
   { label: 'Compute', description: 'Choose the processors and memory the VM can use.', sections: ['compute'] },
-  { label: 'Image', description: 'Choose a Linux image and startup mode.', sections: ['image'] },
+  { label: 'Boot', description: 'Choose an unkernel version and a linux image to boot.', sections: ['boot'] },
   { label: 'Storage', description: 'Choose space for your files.', sections: ['storage'] },
   { label: 'Network', description: 'Connect the guest to your tailnet or a Wisp server, or keep it offline.', sections: ['network'] },
   { label: 'Devices', description: 'Configure the hardware available to the guest.', sections: ['display', 'sound', 'serial', 'bluetooth', 'usb'] },
   { label: 'Review', description: 'Confirm the configuration for your first boot.', sections: [] },
-] as const satisfies readonly { label: string; description: string; sections: readonly Exclude<SettingsSection, 'about' | 'general'>[] }[];
+] as const satisfies readonly { label: string; description: string; sections: readonly Exclude<SettingsSection, 'general'>[] }[];
 
 function machineSpecs(settings: VmSettings) {
   return [
-    ['Image', vmImageLabel(settings.image) + (settings.image.boot === 'safe' ? ' · Safe mode' : '')],
+    ['Kernel', settings.boot.kernel || 'Choose a kernel'],
+    ['Image', vmImageLabel(settings.boot) + (settings.boot.mode === 'safe' ? ' · Safe mode' : '')],
     ['Processor', settings.cpu.cores + (settings.cpu.cores === 1 ? ' vCPU' : ' vCPUs')],
     ['Memory', formatRam(settings.memory.mib)],
     ['Data disk', settings.storage.enabled ? settings.storage.gib + ' GiB' : 'Off'],
@@ -89,7 +90,7 @@ export function VmWizard({ initialName }: { initialName: string }) {
       if (step === 0) vmName(name);
       const prepared = prepareVmSettings(settings);
       if (last) await allowLoginServer(prepared.network);
-      if (last || selected.sections.some((section) => section === 'image')) await loadBootImage(prepared.image);
+      if (selected.sections.some((section) => section === 'boot')) await loadBootFiles(prepared.boot);
       if (!last) {
         setSettings(prepared);
         navigate(step + 1);

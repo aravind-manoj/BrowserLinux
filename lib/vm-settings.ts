@@ -1,13 +1,8 @@
 import { browser } from 'wxt/browser';
-import { vmImages, type VmImageId } from './unkernel-release';
-import { findVmImage } from './vm-images';
+import { findBootFiles, type BootSettings } from './boot-library';
+import { distroName } from './unkernel-release';
 
 export const bootModeLabels = { normal: 'Normal', safe: 'Safe mode', recovery: 'Unkernel recovery shell' } as const;
-
-export interface VmImageSettings {
-  id: VmImageId;
-  boot: keyof typeof bootModeLabels;
-}
 
 export interface NetworkSettings {
   mode: 'offline' | 'tailscale' | 'wisp';
@@ -24,7 +19,7 @@ export interface NetworkSettings {
 export interface VmSettings {
   cpu: { cores: number; jit: boolean; verbose: boolean; cmdline: string };
   memory: { mib: number; allowFallback: boolean };
-  image: VmImageSettings;
+  boot: BootSettings;
   storage: { enabled: boolean; gib: number };
   network: NetworkSettings;
   display: {
@@ -47,7 +42,7 @@ export function createVmSettings(): VmSettings {
   return {
     cpu: { cores: 2, jit: true, verbose: false, cmdline: '' },
     memory: { mib: 2048, allowFallback: true },
-    image: { id: 'debian', boot: 'normal' },
+    boot: { kernel: '', image: '', mode: 'normal' },
     storage: { enabled: true, gib: minimumDiskGiB },
     network: {
       mode: 'offline', wispServers: '', tailscaleWithWisp: false, exitNode: '',
@@ -85,16 +80,16 @@ export function withoutVmAuthKey(settings: VmSettings): VmSettings {
   return settings.network.authKey ? { ...settings, network: { ...settings.network, authKey: '' } } : settings;
 }
 
-export function requiresVmRestart(previous: VmSettings, next: VmSettings) {
-  const hardware = ['cpu', 'memory', 'image', 'storage', 'display', 'serial', 'bluetooth', 'usb'] as const;
+export function requiresVmReboot(previous: VmSettings, next: VmSettings) {
+  const hardware = ['cpu', 'memory', 'boot', 'storage', 'display', 'serial', 'bluetooth', 'usb'] as const;
   return hardware.some((section) => JSON.stringify(previous[section]) !== JSON.stringify(next[section]))
     || (['playback', 'microphone', 'camera'] as const).some((device) => previous.sound[device] !== next.sound[device])
     || JSON.stringify(withoutVmAuthKey(previous).network) !== JSON.stringify(withoutVmAuthKey(next).network)
     || (!!next.network.authKey && next.network.authKey !== previous.network.authKey);
 }
 
-export function vmImageLabel(image: VmImageSettings) {
-  return image.boot === 'recovery' ? bootModeLabels.recovery : vmImages[image.id].name;
+export function vmImageLabel(boot: BootSettings) {
+  return boot.mode === 'recovery' ? bootModeLabels.recovery : distroName(boot.image) || 'Choose an image';
 }
 
 export function formatRam(mib: number) {
@@ -106,16 +101,20 @@ export function splitList(value: string) {
 }
 
 export class VmSettingsError extends Error {
-  constructor(readonly section: 'compute' | 'image' | 'storage' | 'network' | 'bluetooth', message: string) {
+  constructor(readonly section: 'compute' | 'boot' | 'storage' | 'network' | 'bluetooth', message: string) {
     super(message);
   }
 }
 
-export async function loadBootImage(image: VmImageSettings) {
-  if (image.boot === 'recovery') return;
-  const file = await findVmImage(image.id);
-  if (!file) throw new VmSettingsError('image', `Download ${vmImages[image.id].name} in Extension Settings → Images.`);
-  return file;
+export async function loadBootFiles(boot: BootSettings) {
+  if (!boot.kernel) throw new VmSettingsError('boot', 'Choose a downloaded kernel in Boot.');
+  const { kernel, image } = await findBootFiles(boot);
+  if (!kernel) throw new VmSettingsError('boot', `Download unkernel ${boot.kernel} in Extension Settings → Kernels.`);
+  if (boot.mode !== 'recovery') {
+    if (!boot.image) throw new VmSettingsError('boot', 'Choose a Linux image in Boot.');
+    if (!image) throw new VmSettingsError('boot', `Download ${distroName(boot.image)} for this kernel in Extension Settings → Images.`);
+  }
+  return { kernel, image };
 }
 
 function isValidExitNode(name: string) {

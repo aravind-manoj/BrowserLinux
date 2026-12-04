@@ -6,7 +6,7 @@ export class VmResources {
 
   reserve(vmId: string, allocation: VmAllocation, limits: GlobalSettings['resources'], recommendedMemoryMiB: number) {
     if (this.#active.size >= limits.maxRunning) {
-      throw new Error(`The limit of ${limits.maxRunning} active VMs has been reached. Stop or suspend a VM, or raise the limit in Extension settings.`);
+      throw new Error(`The limit of ${limits.maxRunning} active VMs has been reached. Power off or suspend a VM, or raise the limit in Extension Settings.`);
     }
     let cpus = allocation.cpus;
     let memoryMiB = allocation.memoryMiB;

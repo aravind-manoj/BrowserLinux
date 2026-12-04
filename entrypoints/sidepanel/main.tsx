@@ -105,7 +105,7 @@ function SidePanel() {
                 const allocation = state.phase === 'running' ? state.hardware : undefined;
                 const cpus = allocation?.cpus ?? machine.settings.cpu.cores;
                 const ram = allocation?.memoryMiB ?? machine.settings.memory.mib;
-                const imageName = vmImageLabel(allocation?.image ?? machine.settings.image);
+                const imageName = vmImageLabel(allocation?.boot ?? machine.settings.boot);
                 const title = 'machine-' + machine.id;
                 return (
                   <li key={machine.id} className="min-w-0">
@@ -122,7 +122,7 @@ function SidePanel() {
                           <VmStatus phase={state.phase} deleting={machine.deleting} />
                           <Collapsible.Trigger asChild>
                             <Button type="button" variant="ghost" size="icon-sm" aria-label={`${machine.name} controls`}
-                              className="group -mr-1 text-muted-foreground after:absolute after:inset-0">
+                              className="group -mr-1 text-muted-foreground after:absolute after:inset-0 hover:bg-muted">
                               <ChevronDown aria-hidden="true" className="motion-safe:transition-transform group-data-[state=open]:rotate-180" />
                             </Button>
                           </Collapsible.Trigger>

@@ -1,18 +1,16 @@
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
-import unkernel from 'unkernel/package.json' with { type: 'json' };
-import { unkernelVersion } from '../lib/unkernel-release';
 
 const require = createRequire(import.meta.url);
 const packageDirectory = dirname(require.resolve('unkernel/package.json'));
 
 export async function prepareUnkernelAssets() {
-  if (unkernel.version !== unkernelVersion) {
-    throw new Error('Update the pinned images and checksums for this version of Unkernel.');
-  }
   const prefix = 'linux/unkernel/';
   const dist = join(packageDirectory, 'dist');
+  const kernel = await WebAssembly.compile(await readFile(join(dist, 'unkernel.wasm')));
+  const [dataDiskTemplate] = WebAssembly.Module.customSections(kernel, 'unkernel.datadisk');
+  if (!dataDiskTemplate) throw new Error('The unkernel package is missing its data disk template.');
   const workers = new Map<string, string>();
 
   // The SDK embeds its workers as string literals. Emit them as packaged module
@@ -55,10 +53,11 @@ export async function prepareUnkernelAssets() {
   if (worklets.length !== 2) throw new Error('The pinned unkernel SDK does not contain both audio worklets.');
   return [
     { relativeDest: `${prefix}web.mjs`, contents: web },
+    { relativeDest: `${prefix}data-disk-template.base64`, contents: Buffer.from(dataDiskTemplate).toString('base64') },
     ...worklets,
     ...Array.from(workers, ([file, contents]) => ({ relativeDest: prefix + file, contents })),
     ...[
-      'unkernel.wasm', 'virgl.mjs', 'virgl.wasm', 'kwvk-naga.wasm',
+      'virgl.mjs', 'virgl.wasm', 'kwvk-naga.wasm',
       '_chunks/core.mjs', '_chunks/client.mjs', '_chunks/vk-host.mjs',
       '_chunks/vk-shader.mjs', '_chunks/rolldown-runtime.mjs',
     ].map((file) => ({

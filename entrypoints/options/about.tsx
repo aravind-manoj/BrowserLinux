@@ -4,7 +4,7 @@ import { BrandLogo } from '@/components/brand-logo';
 import { SettingsGroup } from '@/components/settings-controls';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { unkernelReleaseUrl, unkernelVersion, vmImageIds, vmImages } from '@/lib/unkernel-release';
+import { unkernelReleasesUrl } from '@/lib/unkernel-release';
 
 const repository = 'https://github.com/aravind-manoj/BrowserLinux';
 
@@ -49,13 +49,13 @@ export function AboutSettings() {
       <SettingsGroup title="Linux runtime">
         <dl className="grid gap-3 px-4 py-4 text-sm sm:px-5">
           <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-            <dt>Available images (ARM64)</dt>
-            <dd className="text-muted-foreground">{vmImageIds.map((id) => vmImages[id].name).join(', ')}</dd>
+            <dt>Guest architecture</dt>
+            <dd className="text-muted-foreground">ARM64</dd>
           </div>
           <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-            <dt>Runtime</dt>
+            <dt>Kernel and images</dt>
             <dd><Button asChild variant="link" className="h-auto p-0 font-normal">
-              <a href={unkernelReleaseUrl} target="_blank" rel="noreferrer">Unkernel {unkernelVersion}<ArrowUpRight aria-hidden="true" /></a>
+              <a href={unkernelReleasesUrl} target="_blank" rel="noreferrer">Unkernel releases<ArrowUpRight aria-hidden="true" /></a>
             </Button></dd>
           </div>
         </dl>

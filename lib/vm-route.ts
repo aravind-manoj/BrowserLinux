@@ -1,8 +1,12 @@
 import { browser } from 'wxt/browser';
 import { isVmId } from './vm-id';
 
-export const imageSettingsPath = '/options.html#images';
+export const kernelSettingsPath = '/options.html#kernels';
 export const startConsoleHash = '#start';
+
+export function imageSettingsPath(kernel: string) {
+  return `/options.html?kernel=${encodeURIComponent(kernel)}#images`;
+}
 
 const vmPages = ['/console.html', '/display.html', '/preview.html', '/machine.html'] as const;
 export type VmPage = (typeof vmPages)[number];

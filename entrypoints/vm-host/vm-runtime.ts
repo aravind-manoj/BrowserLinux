@@ -1,19 +1,20 @@
 import type { TailscaleControlState, WorkerKernel } from 'unkernel/web';
 import { browser } from 'wxt/browser';
 import { bluetoothChannelPrefix } from '@/lib/bluetooth-protocol';
+import { withBootAssets } from '@/lib/boot-library';
 import type { GlobalSettings } from '@/lib/global-settings';
 import type { VmRecord } from '@/lib/vm-catalog';
 import { vmStorageName } from '@/lib/vm-id';
 import { startVmKernel } from '@/lib/vm-kernel';
 import type { VmPage } from '@/lib/vm-route';
-import { requiresVmRestart, withoutVmAuthKey, type VmSettings } from '@/lib/vm-settings';
+import { clearSavedSession, hasSavedSession, loadSavedSession, storeSavedSession } from '@/lib/vm-session';
+import { requiresVmReboot, withoutVmAuthKey, type VmSettings } from '@/lib/vm-settings';
 import {
   errorMessage, type DisplayInput, type ViewEvent, type ViewRequest,
   type VmCommand, type VmCommandResult, type VmControlAction, type VmState,
 } from '@/lib/vm-protocol';
 import { activeDiskName, deleteDisk, diskStatus, exportDisk, importDisk, resetDisk, withStoppedDisk } from './data-disk';
 import { Peripherals } from './peripherals';
-import { clearSavedSession, hasSavedSession, loadSavedSession, storeSavedSession } from './saved-session';
 import { fetchGuestPage } from './guest-preview';
 import type { VmResources } from './resources';
 
@@ -34,6 +35,7 @@ export class VmRuntime {
   #log = '';
   #consoleLog = '';
   #lifecycle?: Promise<void>;
+  #startingSettings?: VmSettings;
   #idleTimer?: ReturnType<typeof setTimeout>;
   #idleSeconds = -1;
   #autoResume = false;
@@ -76,13 +78,18 @@ export class VmRuntime {
     this.#scheduleIdleSuspend();
   }
 
-  settingsChanged(settings: Pick<VmSettings, 'session' | 'sound'>, restart: boolean) {
+  settingsChanged(settings: VmSettings) {
+    if (this.#state.phase === 'starting') this.#startingSettings = settings;
+    if (!this.#running) return;
+    this.#applyLiveSettings(settings);
+    const settingsChanged = requiresVmReboot(this.#running.settings, settings);
+    if (settingsChanged !== this.#state.settingsChanged) this.#update({ settingsChanged });
+    this.#scheduleIdleSuspend();
+  }
+
+  #applyLiveSettings(settings: VmSettings) {
     this.#idleSeconds = settings.session.idleSeconds;
     if (this.#running?.audio) this.#running.audio.muted = settings.sound.muted;
-    if (this.#state.phase === 'running' || this.#state.phase === 'starting') {
-      if (restart) this.#update({ settingsChanged: true });
-      this.#scheduleIdleSuspend();
-    }
   }
 
   async receive(view: View, request: ViewRequest): Promise<VmCommandResult> {
@@ -108,14 +115,13 @@ export class VmRuntime {
 
   async control(action: VmControlAction) {
     await this.#ready;
-    if (action === 'delete') return this.#remove();
     if (action !== 'stop' && (this.#deletionPending || this.#removing)) throw new Error('This VM is being removed.');
 
     switch (action) {
       case 'start': return this.#start();
       case 'stop': return this.#stop();
       case 'suspend': return this.#suspend();
-      case 'restart':
+      case 'reboot':
         if (this.#state.phase === 'suspended') throw new Error('Resume or discard the saved session first.');
         await this.#stop();
         this.#start(false);
@@ -134,7 +140,10 @@ export class VmRuntime {
       async (error: unknown) => this.#update({
         phase: resume && await hasSavedSession(this.id).catch(() => false) ? 'suspended' : 'failed', error: errorMessage(error),
       }),
-    ).finally(() => { this.#lifecycle = undefined; });
+    ).finally(() => {
+      this.#startingSettings = undefined;
+      this.#lifecycle = undefined;
+    });
   }
 
   async #stop() {
@@ -160,7 +169,7 @@ export class VmRuntime {
           await storeSavedSession(this.id, {
             settings: withoutVmAuthKey(settings),
             consoleLog: this.#consoleLog,
-          }, snapshot, signal);
+          }, snapshot, running.imageStamp, signal);
           this.#autoResume = auto;
         },
       });
@@ -237,9 +246,10 @@ export class VmRuntime {
     }
     if (view.page !== '/machine.html') throw new Error('This action is available in VM settings.');
     if (command.type === 'vm-control') {
-      if (command.vmId !== this.id || command.action === 'delete') throw new Error('This action is unavailable in VM settings.');
+      if (command.vmId !== this.id) throw new Error('This action is unavailable in VM settings.');
       return this.control(command.action);
     }
+    if (command.type === 'vm-delete') return this.#remove();
     if (this.#deletionPending || this.#removing) throw new Error('This VM is being removed.');
     if (command.type === 'diagnostics') return { log: this.#log + '\n' + this.#consoleLog, cmdline: running?.vm.cmdline };
     if (command.type === 'disk-status') return diskStatus(this.id, running?.vm);
@@ -320,93 +330,105 @@ export class VmRuntime {
         error?: string;
       };
       if (!config?.settings || !config.global) throw new Error(config?.error ?? 'Could not load VM settings.');
+      const { settings: configured, global, identity } = config;
       const saved = resume ? await loadSavedSession(this.id) : undefined;
-      if (resume && !saved) throw new Error('The saved session is missing.');
-      const { identity, global } = config;
-      const settings = saved?.header.settings ?? config.settings;
-      this.#idleSeconds = config.settings.session.idleSeconds;
-      this.#log = '';
-      this.#consoleLog = saved?.header.consoleLog ?? '';
-      const controller = new AbortController();
-      const consoleDecoder = new TextDecoder();
-      const { mode, tailscaleWithWisp, exitNode, hostname, controlUrl } = settings.network;
-      this.#update({ network: { mode, tailscaleWithWisp, exitNode, hostname, controlUrl } });
-      let identityWrites = Promise.resolve();
-      let vm: WorkerKernel | undefined;
-      try {
-        const runtime = await startVmKernel({
-          settings,
-          diskName: settings.storage.enabled ? await activeDiskName(this.id) : undefined,
-          identity,
-          restore: saved?.snapshot,
-          signal: controller.signal,
-          reserveResources: (allocation, memoryMiB) => this.resources.reserve(this.id, allocation, global.resources, memoryMiB),
-          onDiskError: () => this.#update({ diskNotice: 'The guest reported a disk write error.' }),
-          onLog: (message) => { this.#log = (this.#log + message + '\n').slice(-80_000); },
-          onOutput: (bytes) => {
-            const data = consoleDecoder.decode(bytes, { stream: true });
-            this.#consoleLog = (this.#consoleLog + data).slice(-128_000);
-            for (const view of this.#views) {
-              if (view.consoleOpen) view.send({ type: 'terminal-data', data });
-            }
-          },
-          onTailscale: (event) => {
-            if (event.type === 'status') {
-              const { state, authURL, error, exitNode, exitNodes } = event.status;
-              this.#update({ tailscale: { state, authURL, error, exitNode, exitNodes } });
-            } else if (event.type === 'state') {
-              identityWrites = identityWrites.then(async () => {
-                const response = await browser.runtime.sendMessage({
-                  type: 'vm-save-identity', vmId: this.id, identity: event.state, authKey: event.state.authorized ? settings.network.authKey : undefined,
-                });
-                if (response?.error) throw new Error(response.error);
-              }).catch(() => {
-                this.#update({ identityNotice: 'Could not save the Tailscale identity. You may need to sign in again.' });
-              });
-            }
-          },
-        });
-
-        vm = runtime.vm;
-        const allocation = { cpus: vm.stats().cpus, memoryMiB: vm.memoryMiB };
-        this.resources.allocated(this.id, allocation);
-        if (settings.storage.enabled) {
-          const disk = vm.disks[0];
-          if (!disk?.persistent) throw new Error(disk?.notice ?? 'Persistent storage could not be attached.');
-        }
-        if (runtime.audio) runtime.audio.muted = config.settings.sound.muted;
-        const peripherals = new Peripherals(vm, settings);
-        this.#running = { ...runtime, settings, peripherals };
-        void peripherals.restore().catch((error: unknown) => { this.#log += '\n' + errorMessage(error); });
-        if (saved) await clearSavedSession(this.id);
-        if (global.startup.openConsole && !this.#views.values().some(({ page }) => page === '/console.html')) {
-          void browser.runtime.sendMessage({ type: 'vm-open-console', vmId: this.id }).catch(() => {});
-        }
-        const restoredComputeDiffers = !!saved && (allocation.cpus !== config.settings.cpu.cores
-          || allocation.memoryMiB !== config.settings.memory.mib);
-        this.#update({
-          phase: 'running',
-          settingsChanged: this.#state.settingsChanged || requiresVmRestart(settings, config.settings) || restoredComputeDiffers,
-          hardware: { ...allocation, image: settings.image, transport: vm.transport, display: !!vm.display, audio: !!runtime.audio },
-        });
-        this.#scheduleIdleSuspend();
-
-        const { kind, reason } = await vm.exited;
-        if (kind !== 'halt' && kind !== 'stopped') throw new Error(reason || `The guest exited (${kind}).`);
-      } finally {
-        const running = this.#running;
-        this.#running = undefined;
-        running?.peripherals.close();
-        clearTimeout(this.#idleTimer);
-        controller.abort();
-        try {
-          await vm?.stop();
-          await identityWrites;
-        } finally {
-          this.resources.release(this.id);
-        }
-      }
+      const settings = saved?.header.settings ?? configured;
+      await withBootAssets(settings.boot, () => this.#boot(settings, configured, global, identity, saved));
     });
   }
-}
 
+  async #boot(
+    settings: VmSettings,
+    configured: VmSettings,
+    global: GlobalSettings,
+    identity: TailscaleControlState | undefined,
+    saved: Awaited<ReturnType<typeof loadSavedSession>> | undefined,
+  ) {
+    this.#log = '';
+    this.#consoleLog = saved?.header.consoleLog ?? '';
+    const controller = new AbortController();
+    const consoleDecoder = new TextDecoder();
+    const { mode, tailscaleWithWisp, exitNode, hostname, controlUrl } = settings.network;
+    this.#update({ network: { mode, tailscaleWithWisp, exitNode, hostname, controlUrl } });
+    let identityWrites = Promise.resolve();
+    let vm: WorkerKernel | undefined;
+    try {
+      const runtime = await startVmKernel({
+        settings,
+        diskName: settings.storage.enabled ? await activeDiskName(this.id) : undefined,
+        identity,
+        restore: saved?.snapshot,
+        signal: controller.signal,
+        reserveResources: (allocation, memoryMiB) => this.resources.reserve(this.id, allocation, global.resources, memoryMiB),
+        onDiskError: () => this.#update({ diskNotice: 'The guest reported a disk write error.' }),
+        onLog: (message) => { this.#log = (this.#log + message + '\n').slice(-80_000); },
+        onOutput: (bytes) => {
+          const data = consoleDecoder.decode(bytes, { stream: true });
+          this.#consoleLog = (this.#consoleLog + data).slice(-128_000);
+          for (const view of this.#views) {
+            if (view.consoleOpen) view.send({ type: 'terminal-data', data });
+          }
+        },
+        onTailscale: (event) => {
+          if (event.type === 'status') {
+            const { state, authURL, error, exitNode, exitNodes } = event.status;
+            this.#update({ tailscale: { state, authURL, error, exitNode, exitNodes } });
+          } else if (event.type === 'state') {
+            identityWrites = identityWrites.then(async () => {
+              const response = await browser.runtime.sendMessage({
+                type: 'vm-save-identity', vmId: this.id, identity: event.state, authKey: event.state.authorized ? settings.network.authKey : undefined,
+              });
+              if (response?.error) throw new Error(response.error);
+            }).catch(() => {
+              this.#update({ identityNotice: 'Could not save the Tailscale identity. You may need to sign in again.' });
+            });
+          }
+        },
+      });
+
+      vm = runtime.vm;
+      const allocation = { cpus: vm.stats().cpus, memoryMiB: vm.memoryMiB };
+      this.resources.allocated(this.id, allocation);
+      if (settings.storage.enabled) {
+        const disk = vm.disks[0];
+        if (!disk?.persistent) throw new Error(disk?.notice ?? 'Persistent storage could not be attached.');
+      }
+      const peripherals = new Peripherals(vm, settings);
+      const applied = saved ? {
+        ...settings,
+        cpu: { ...settings.cpu, cores: allocation.cpus },
+        memory: { ...settings.memory, mib: allocation.memoryMiB },
+      } : settings;
+      this.#running = { ...runtime, settings: applied, peripherals };
+      void peripherals.restore().catch((error: unknown) => { this.#log += '\n' + errorMessage(error); });
+      if (saved) await clearSavedSession(this.id);
+      if (global.startup.openConsole && !this.#views.values().some(({ page }) => page === '/console.html')) {
+        void browser.runtime.sendMessage({ type: 'vm-open-console', vmId: this.id }).catch(() => {});
+      }
+      const latest = this.#startingSettings ?? configured;
+      this.#startingSettings = undefined;
+      this.#applyLiveSettings(latest);
+      this.#update({
+        phase: 'running',
+        settingsChanged: requiresVmReboot(applied, latest),
+        hardware: { ...allocation, boot: settings.boot, transport: vm.transport, display: !!vm.display, audio: !!runtime.audio },
+      });
+      this.#scheduleIdleSuspend();
+
+      const { kind, reason } = await vm.exited;
+      if (kind !== 'halt' && kind !== 'stopped') throw new Error(reason || `The guest exited (${kind}).`);
+    } finally {
+      const running = this.#running;
+      this.#running = undefined;
+      running?.peripherals.close();
+      clearTimeout(this.#idleTimer);
+      controller.abort();
+      try {
+        await vm?.stop();
+        await identityWrites;
+      } finally {
+        this.resources.release(this.id);
+      }
+    }
+  }
+}

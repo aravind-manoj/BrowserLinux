@@ -104,8 +104,9 @@ function connectMachine({ signal, send, listen }: ViewChannel, vmId: string, pag
 function viewTarget(url: URL, target: string | undefined) {
   const page = url.pathname;
   if (page === '/sidepanel.html' && target === 'manager') return { kind: 'manager' } as const;
-  if (isVmPage(page) && isVmId(target) && vmPageId(url) === target) {
-    return { kind: 'machine', page, vmId: target } as const;
+  if (isVmPage(page)) {
+    const vmId = vmPageId(url);
+    if (vmId && vmId === target) return { kind: 'machine', page, vmId } as const;
   }
 }
 

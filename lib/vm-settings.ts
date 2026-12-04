@@ -1,4 +1,13 @@
 import { browser } from 'wxt/browser';
+import { vmImages, type VmImageId } from './unkernel-release';
+import { findVmImage } from './vm-images';
+
+export const bootModeLabels = { normal: 'Normal', safe: 'Safe mode', recovery: 'Unkernel recovery shell' } as const;
+
+export interface VmImageSettings {
+  id: VmImageId;
+  boot: keyof typeof bootModeLabels;
+}
 
 export interface NetworkSettings {
   mode: 'offline' | 'tailscale' | 'wisp';
@@ -15,7 +24,7 @@ export interface NetworkSettings {
 export interface VmSettings {
   cpu: { cores: number; jit: boolean; verbose: boolean; cmdline: string };
   memory: { mib: number; allowFallback: boolean };
-  distro: { boot: 'debian' | 'safe' | 'base' };
+  image: VmImageSettings;
   storage: { enabled: boolean; gib: number };
   network: NetworkSettings;
   display: {
@@ -33,40 +42,24 @@ export const memoryChoices = [64, 128, 256, 384, 512, 768, 1024, 1536, 2048, 307
 export const displayResolutions = ['640x480', '800x600', '1024x768', '1280x720', '1600x900', '1920x1080'] as const;
 export const gibibyte = 1024 ** 3;
 export const minimumDiskGiB = 4;
-const defaultVmSettings: VmSettings = {
-  cpu: { cores: 2, jit: true, verbose: false, cmdline: '' },
-  memory: { mib: 2048, allowFallback: true },
-  distro: { boot: 'debian' },
-  storage: { enabled: true, gib: minimumDiskGiB },
-  network: {
-    mode: 'offline', wispServers: '', tailscaleWithWisp: false, exitNode: '', hostname: 'browserlinux',
-    acceptRoutes: false, controlUrl: '', controlKey: '', authKey: '',
-  },
-  display: { enabled: true, resolution: '1024x768', gpu: false, gl: false, vk: false, va: false },
-  sound: { playback: true, muted: false, microphone: false, camera: false },
-  serial: { ports: 0, reconnect: false },
-  bluetooth: { enabled: false, services: '' },
-  usb: { ports: 0, reconnect: false },
-  session: { idleSeconds: -1 },
-};
 
-export type StoredVmSettings = { [Section in keyof VmSettings]?: Partial<VmSettings[Section]> };
-
-export function mergeVmSettings(current?: StoredVmSettings): VmSettings {
-  const settings = { ...defaultVmSettings };
-  function merge<Section extends keyof VmSettings>(section: Section) {
-    settings[section] = { ...settings[section], ...current?.[section] };
-  }
-  (Object.keys(settings) as (keyof VmSettings)[]).forEach(merge);
-  const { cores, jit, verbose, cmdline } = settings.cpu;
-  const { mib, allowFallback } = settings.memory;
-  const { enabled, resolution, gpu, gl, vk, va } = settings.display;
+export function createVmSettings(): VmSettings {
   return {
-    ...settings,
-    cpu: { cores: cores || defaultVmSettings.cpu.cores, jit, verbose, cmdline },
-    memory: { mib: mib || defaultVmSettings.memory.mib, allowFallback },
-    display: { enabled, resolution, gpu, gl, vk, va },
-    session: { idleSeconds: settings.session.idleSeconds },
+    cpu: { cores: 2, jit: true, verbose: false, cmdline: '' },
+    memory: { mib: 2048, allowFallback: true },
+    image: { id: 'debian', boot: 'normal' },
+    storage: { enabled: true, gib: minimumDiskGiB },
+    network: {
+      mode: 'offline', wispServers: '', tailscaleWithWisp: false, exitNode: '',
+      hostname: `browserlinux-${crypto.randomUUID().slice(0, 8)}`,
+      acceptRoutes: false, controlUrl: '', controlKey: '', authKey: '',
+    },
+    display: { enabled: true, resolution: '1024x768', gpu: false, gl: false, vk: false, va: false },
+    sound: { playback: true, muted: false, microphone: false, camera: false },
+    serial: { ports: 0, reconnect: false },
+    bluetooth: { enabled: false, services: '' },
+    usb: { ports: 0, reconnect: false },
+    session: { idleSeconds: -1 },
   };
 }
 
@@ -88,16 +81,20 @@ export function tailnetLoginUrl(authUrl?: string, controlUrl?: string) {
   if (url.origin === 'https://login.tailscale.com' || url.origin === URL.parse(controlUrl ?? '')?.origin) return url.href;
 }
 
-function publicNetworkSettings({ authKey: _authKey, ...network }: NetworkSettings) {
-  return network;
+export function withoutVmAuthKey(settings: VmSettings): VmSettings {
+  return settings.network.authKey ? { ...settings, network: { ...settings.network, authKey: '' } } : settings;
 }
 
 export function requiresVmRestart(previous: VmSettings, next: VmSettings) {
-  const hardware = ['cpu', 'memory', 'distro', 'storage', 'display', 'serial', 'bluetooth', 'usb'] as const;
+  const hardware = ['cpu', 'memory', 'image', 'storage', 'display', 'serial', 'bluetooth', 'usb'] as const;
   return hardware.some((section) => JSON.stringify(previous[section]) !== JSON.stringify(next[section]))
     || (['playback', 'microphone', 'camera'] as const).some((device) => previous.sound[device] !== next.sound[device])
-    || JSON.stringify(publicNetworkSettings(previous.network)) !== JSON.stringify(publicNetworkSettings(next.network))
+    || JSON.stringify(withoutVmAuthKey(previous).network) !== JSON.stringify(withoutVmAuthKey(next).network)
     || (!!next.network.authKey && next.network.authKey !== previous.network.authKey);
+}
+
+export function vmImageLabel(image: VmImageSettings) {
+  return image.boot === 'recovery' ? bootModeLabels.recovery : vmImages[image.id].name;
 }
 
 export function formatRam(mib: number) {
@@ -109,9 +106,16 @@ export function splitList(value: string) {
 }
 
 export class VmSettingsError extends Error {
-  constructor(readonly section: 'compute' | 'storage' | 'network' | 'bluetooth', message: string) {
+  constructor(readonly section: 'compute' | 'image' | 'storage' | 'network' | 'bluetooth', message: string) {
     super(message);
   }
+}
+
+export async function loadBootImage(image: VmImageSettings) {
+  if (image.boot === 'recovery') return;
+  const file = await findVmImage(image.id);
+  if (!file) throw new VmSettingsError('image', `Download ${vmImages[image.id].name} in Extension Settings → Images.`);
+  return file;
 }
 
 function isValidExitNode(name: string) {

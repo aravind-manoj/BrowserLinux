@@ -13,7 +13,7 @@ import { saveVm, vmNameLength, type VmRecord } from '@/lib/vm-catalog';
 import { useVmView } from '@/lib/use-vm-view';
 import { cn } from '@/lib/utils';
 import { errorMessage, type VmControlAction, type VmState } from '@/lib/vm-protocol';
-import { allowLoginServer, formatRam, prepareVmSettings, VmSettingsError } from '@/lib/vm-settings';
+import { allowLoginServer, formatRam, loadBootImage, prepareVmSettings, vmImageLabel, VmSettingsError } from '@/lib/vm-settings';
 import { LiveControls } from './live-controls';
 import { registerBluetoothBridge } from './bluetooth-picker';
 import { useVmAction, type Feedback } from './control-actions';
@@ -21,10 +21,7 @@ import { useVmAction, type Feedback } from './control-actions';
 const settingsSections = settingsMenu.flatMap(({ sections }) => sections);
 
 export function VmEditor({ machine }: { machine: VmRecord }) {
-  const [section, setSection] = useState<SettingsSection>(() => {
-    if (location.hash === '#cpu' || location.hash === '#memory') return 'compute';
-    return settingsSections.find(({ id }) => '#' + id === location.hash)?.id ?? 'distro';
-  });
+  const [section, setSection] = useState<SettingsSection>(() => settingsSections.find(({ id }) => '#' + id === location.hash)?.id ?? 'general');
   const [settings, setSettings] = useState(machine.settings);
   const [saved, setSaved] = useState(machine);
   const [name, setName] = useState(machine.name);
@@ -38,6 +35,8 @@ export function VmEditor({ machine }: { machine: VmRecord }) {
   const selected = settingsSections.find(({ id }) => id === section)!;
   const dirty = name !== saved.name || (saved.settings !== settings && JSON.stringify(saved.settings) !== JSON.stringify(settings));
   const inactive = vm.phase === 'idle' || vm.phase === 'stopped' || vm.phase === 'failed' || vm.phase === 'suspended';
+  const activeImage = vm.phase === 'running' ? vm.hardware?.image : undefined;
+  const imageName = vmImageLabel(activeImage ?? saved.settings.image);
   const { busy, perform } = useVmAction(setFeedback);
 
   useEffect(() => { document.title = `${machine.name} settings · BrowserLinux`; }, [machine.name]);
@@ -64,6 +63,7 @@ export function VmEditor({ machine }: { machine: VmRecord }) {
     try {
       const next = prepareVmSettings(settings);
       await allowLoginServer(next.network);
+      if (next.image.id !== saved.settings.image.id || next.image.boot !== saved.settings.image.boot) await loadBootImage(next.image);
       const record = await saveVm(saved, name, next);
       setSettings(record.settings);
       setSaved(record);
@@ -85,7 +85,7 @@ export function VmEditor({ machine }: { machine: VmRecord }) {
       <aside className="settings-rail">
         <div className="flex items-center gap-3 px-5 pt-6 pb-4 md:px-6 md:pt-8">
           <BrandLogo />
-          <div className="min-w-0"><h1 className="truncate text-xl leading-tight font-semibold tracking-tight">{machine.name}</h1><p className="text-xs text-muted-foreground">VM settings · Debian ARM64</p></div>
+          <div className="min-w-0"><h1 className="truncate text-xl leading-tight font-semibold tracking-tight">{machine.name}</h1><p className="text-xs text-muted-foreground">{imageName}</p></div>
         </div>
         <div className="px-5 pb-4 md:hidden">
           <Label className="sr-only" htmlFor="setting-category">Settings category</Label>
@@ -130,21 +130,21 @@ export function VmEditor({ machine }: { machine: VmRecord }) {
             <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{selected.description}</p>
           </div>
           <fieldset disabled={saving} className="grid min-w-0 content-start gap-4 pb-6 disabled:opacity-70" aria-labelledby="selected-section">
-            {section === 'distro' && <SettingsGroup title="Virtual machine">
+            {section === 'general' && <SettingsGroup title="Virtual machine">
               <SettingRow label="VM name">
                 <Input required maxLength={vmNameLength} value={name} onChange={(event) => { setName(event.target.value); setFeedback(undefined); }} />
               </SettingRow>
             </SettingsGroup>}
-            {section !== 'about' && <VmSettingsFields section={section} settings={settings} onChange={(next) => { setSettings(next); setFeedback(undefined); }}
+            {section !== 'about' && section !== 'general' && <VmSettingsFields section={section} settings={settings} onChange={(next) => { setSettings(next); setFeedback(undefined); }}
               exitNodes={vm.tailscale?.exitNodes} />}
-            <LiveControls section={section} settings={settings} vmId={machine.id} vmName={machine.name} connection={connection} vm={vm} report={setFeedback} />
-            {vm.settingsChanged && vm.phase === 'running' && <Alert variant="warning"><AlertDescription>Restart this VM to apply saved hardware or network changes.</AlertDescription></Alert>}
+            <LiveControls section={section} settings={settings} vmId={machine.id} vmName={machine.name} imageName={imageName} connection={connection} vm={vm} report={setFeedback} />
+            {vm.settingsChanged && vm.phase === 'running' && <Alert variant="warning"><AlertDescription>Restart this VM to apply saved image, hardware, or network changes.</AlertDescription></Alert>}
             {(error || vm.error || vm.diskNotice) && <Alert variant={error || vm.error ? 'destructive' : 'warning'}><AlertDescription>{error || vm.error || vm.diskNotice}</AlertDescription></Alert>}
           </fieldset>
           <div className="sticky bottom-0 mt-auto flex flex-wrap items-center gap-2 border-t border-border bg-background py-3" aria-live="polite">
             <p role={feedback?.error ? 'alert' : 'status'} className={cn('min-w-36 basis-full text-xs text-muted-foreground md:flex-1 md:basis-auto',
               dirty && 'text-warning', feedback && (feedback.error ? 'text-destructive' : 'text-success'))}>
-              {feedback?.text ?? (dirty ? 'Unsaved changes' : 'Hardware and network changes apply on restart.')}
+              {feedback?.text ?? (dirty ? 'Unsaved changes' : 'Image, hardware, and network changes apply on restart.')}
             </p>
             <div className="ml-auto flex flex-wrap justify-end gap-2">
               {dirty && <Button type="button" variant="outline" disabled={saving} onClick={() => { setSaved(machine); setSettings(machine.settings); setName(machine.name); setFeedback(undefined); }}>Discard changes</Button>}

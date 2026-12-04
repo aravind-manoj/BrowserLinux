@@ -91,7 +91,7 @@ export class Peripherals {
 
   async attachSerial(key: SerialKey, slot?: number) {
     const serial = this.vm.serial;
-    if (!serial) throw new Error('Enable serial ports and restart Debian.');
+    if (!serial) throw new Error('Enable serial ports and restart the VM.');
     const sdk = await loadUnkernel();
     const ports = await sdk.webSerial()?.getPorts() ?? [];
     const port = requireUnique(ports.filter((item) => sameSerial(item.getInfo(), key)), 'The serial port');
@@ -100,7 +100,7 @@ export class Peripherals {
 
   async attachUsb(key: UsbDeviceKey, slot?: number) {
     const usb = this.vm.usb;
-    if (!usb) throw new Error('Enable USB ports and restart Debian.');
+    if (!usb) throw new Error('Enable USB ports and restart the VM.');
     const sdk = await loadUnkernel();
     const devices = await sdk.webUsb()?.getDevices() ?? [];
     const id = JSON.stringify(key);
@@ -114,7 +114,7 @@ export class Peripherals {
 
   async refreshBluetooth() {
     const adapter = this.vm.bluetooth;
-    if (!adapter) throw new Error('Enable the Bluetooth adapter and restart Debian.');
+    if (!adapter) throw new Error('Enable the Bluetooth adapter and restart the VM.');
     const sdk = await loadUnkernel();
     const api = sdk.webBluetooth();
     if (!api?.getDevices) throw new Error('Open Settings to connect a Bluetooth device.');
@@ -128,7 +128,7 @@ export class Peripherals {
 
   async attachBluetoothBridge(channel: string, devices: GattDeviceInfo[]) {
     const adapter = this.vm.bluetooth;
-    if (!adapter) throw new Error('Enable the Bluetooth adapter and restart Debian.');
+    if (!adapter) throw new Error('Enable the Bluetooth adapter and restart the VM.');
     const previous = this.#central;
     if (previous instanceof BluetoothBridge && previous.name === channel) { previous.update(devices); return; }
     const sdk = await loadUnkernel();

@@ -1,12 +1,12 @@
 import type { DisplayFrame, GattDeviceInfo, TailscaleStatus, UsbDeviceKey } from 'unkernel/web';
-import type { NetworkSettings } from './vm-settings';
+import type { NetworkSettings, VmImageSettings } from './vm-settings';
 
 export const vmPortPrefix = 'browserlinux-view:';
 
 export interface VmState {
   phase: 'idle' | 'starting' | 'running' | 'suspending' | 'suspended' | 'stopping' | 'stopped' | 'failed';
   network?: Pick<NetworkSettings, 'mode' | 'tailscaleWithWisp' | 'exitNode' | 'hostname' | 'controlUrl'>;
-  hardware?: { cpus: number; memoryMiB: number; transport: string; display: boolean; audio: boolean };
+  hardware?: { cpus: number; memoryMiB: number; image: VmImageSettings; transport: string; display: boolean; audio: boolean };
   tailscale?: Pick<TailscaleStatus, 'state' | 'authURL' | 'error' | 'exitNode' | 'exitNodes'>;
   settingsChanged?: boolean;
   identityNotice?: string;

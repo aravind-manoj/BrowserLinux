@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrandLogo } from '@/components/brand-logo';
+import { PageNotice } from '@/components/page-notice';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -11,8 +12,8 @@ import { errorMessage, type VmState } from '@/lib/vm-protocol';
 import type { VmConnection } from '@/lib/vm-client';
 import '@/styles/global.css';
 
-const vmId = vmPageId();
-const port = Number(new URL(location.href).searchParams.get('port'));
+const url = new URL(location.href);
+const port = Number(url.searchParams.get('port'));
 const guestOrigin = 'http://127.0.0.1:' + port;
 const policy = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src blob: data:; font-src blob: data:; form-action \'none\'">';
 const frameStyle = '<style>:root{color-scheme:light} body{margin:24px} pre{white-space:pre-wrap;overflow-wrap:anywhere} img{max-width:100%}</style>';
@@ -92,7 +93,7 @@ async function getPage(connection: VmConnection, initialPath: string, objectUrls
   throw new Error('The guest server redirected too many times.');
 }
 
-function Preview() {
+function Preview({ vmId }: { vmId: string }) {
   const iframe = useRef<HTMLIFrameElement>(null);
   const [vm, setVm] = useState<VmState>({ phase: 'idle' });
   const [path, setPath] = useState('/');
@@ -131,7 +132,7 @@ function Preview() {
         <Label htmlFor="guest-path" className="font-mono text-xs text-muted-foreground">Guest port {port}</Label>
         <Input id="guest-path" className="min-w-30 flex-1 font-mono" value={path} onChange={(event) => setPath(event.target.value)} />
         <Button type="submit" variant="outline" disabled={vm.phase !== 'running'}>Load</Button>
-        <span role="status" className="text-xs text-muted-foreground">{error || (vm.phase === 'running' ? status : 'Waiting for Debian')}</span>
+        <span role="status" className="text-xs text-muted-foreground">{error || (vm.phase === 'running' ? status : 'Waiting for the VM')}</span>
       </form>
       <iframe
         ref={iframe}
@@ -154,5 +155,9 @@ function Preview() {
   );
 }
 
-document.title = 'Guest port ' + port + ' · BrowserLinux';
-createRoot(document.getElementById('root')!).render(<Preview />);
+const vmId = vmPageId(url);
+const hasGuest = !!vmId && Number.isInteger(port) && port >= 1 && port <= 65535;
+if (hasGuest) document.title = `Guest port ${port} · BrowserLinux`;
+createRoot(document.getElementById('root')!).render(hasGuest
+  ? <Preview vmId={vmId} />
+  : <PageNotice error message="Open a guest preview from a VM’s Network settings." />);

@@ -6,8 +6,9 @@ import { BrandLogo } from '@/components/brand-logo';
 import { OpenVmManagerButton } from '@/components/open-vm-manager-button';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { unkernelRepository } from '@/lib/bundled-debian';
+import { unkernelRepository } from '@/lib/unkernel-release';
 import { useExtensionTheme, useGlobalPreferences } from '@/lib/use-settings';
+import { imageSettingsPath } from '@/lib/vm-route';
 import '@/styles/global.css';
 
 interface Feature {
@@ -17,8 +18,8 @@ interface Feature {
 }
 
 const browserLinuxFeatures = [
-  { icon: Server, title: 'Separate virtual machines', description: 'Give each Debian guest its own CPU allocation, RAM, settings, and data disk.' },
-  { icon: Monitor, title: 'Console and display', description: 'Open a Debian shell or the guest screen in its own Chrome tab.' },
+  { icon: Server, title: 'Separate virtual machines', description: 'Give each Linux guest its own CPU allocation, RAM, settings, and data disk.' },
+  { icon: Monitor, title: 'Console and display', description: 'Open a Linux shell or the guest screen in its own Chrome tab.' },
   { icon: Activity, title: 'Background sessions', description: 'VMs can keep running after you close their tabs while Chrome stays open.' },
   { icon: HardDrive, title: 'Disks and saved sessions', description: 'Export a disk backup or suspend a VM to save its memory and running processes.' },
 ] satisfies Feature[];
@@ -26,7 +27,7 @@ const browserLinuxFeatures = [
 const runtimeFlow = [
   { icon: PanelsTopLeft, title: 'Chrome extension views', description: 'Manage VMs in the side panel. Console and Display tabs connect to the same guest.' },
   { icon: Activity, title: 'Background VM host', description: 'A hidden extension page supervises the workers independently of your visible tabs.' },
-  { icon: Cpu, title: 'Debian in a Web Worker', description: 'Unkernel boots the bundled Debian image. Chrome stores each VM’s disk and saved session in your profile.' },
+  { icon: Cpu, title: 'Linux in a Web Worker', description: 'Unkernel boots the selected image from your Chrome profile. Each VM has its own data disk and saved session.' },
 ] satisfies Feature[];
 
 const unkernelFeatures = [
@@ -74,7 +75,7 @@ function HowItWorks() {
               <h3 className="text-sm font-semibold">Optional network access</h3>
               <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
                 New VMs start offline. To get online, open <strong className="font-medium text-foreground">Configure → Network</strong> and select
-                Tailscale with an approved exit node or enter a Wisp server. Sign in to Tailscale from the manager after starting Debian.
+                Tailscale with an approved exit node or enter a Wisp server. Sign in to Tailscale from the manager after starting the VM.
               </p>
             </div>
           </div>
@@ -125,10 +126,10 @@ function Welcome() {
             <span className="text-sm font-semibold">BrowserLinux</span>
           </div>
           <h1 id="welcome-heading" className="max-w-[15ch] text-4xl font-semibold tracking-tight sm:text-5xl lg:text-6xl">
-            Run Debian in Chrome
+            Run Linux in Chrome
           </h1>
           <p className="mt-4 max-w-lg text-base leading-relaxed text-muted-foreground">
-            Create and manage Debian 13 ARM64 virtual machines on your device with the bundled Unkernel runtime.
+            Create and manage ARM64 Linux virtual machines on your device with the bundled Unkernel runtime.
           </p>
           <div className="mt-6 flex flex-wrap items-center gap-2.5">
             <OpenVmManagerButton variant="default" />
@@ -141,7 +142,10 @@ function Welcome() {
           <h2 className="text-base font-semibold">Start your first VM</h2>
           <ol className="ml-5 list-decimal space-y-3 text-sm leading-relaxed text-muted-foreground marker:font-mono">
             <li className="pl-1">
-              Choose <strong className="font-medium text-foreground">Create VM</strong> in the side panel and review the machine’s CPU, memory, and storage.
+              Download a Linux image in <a href={imageSettingsPath} target="_blank" rel="noreferrer" className="font-medium text-foreground underline underline-offset-4">Extension Settings</a>.
+            </li>
+            <li className="pl-1">
+              Choose <strong className="font-medium text-foreground">Create VM</strong> in the side panel. Select your downloaded image and configure the machine.
             </li>
             <li className="pl-1">
               Click <strong className="font-medium text-foreground">Start</strong>, then open <strong className="font-medium text-foreground">Console</strong> for a

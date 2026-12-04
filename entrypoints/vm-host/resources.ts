@@ -1,4 +1,4 @@
-import type { VmAllocation } from '@/lib/debian-kernel';
+import type { VmAllocation } from '@/lib/vm-kernel';
 import type { GlobalSettings } from '@/lib/global-settings';
 
 export class VmResources {

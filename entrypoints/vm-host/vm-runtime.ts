@@ -1,12 +1,12 @@
 import type { TailscaleControlState, WorkerKernel } from 'unkernel/web';
 import { browser } from 'wxt/browser';
-import { startDebian } from '@/lib/debian-kernel';
 import { bluetoothChannelPrefix } from '@/lib/bluetooth-protocol';
 import type { GlobalSettings } from '@/lib/global-settings';
 import type { VmRecord } from '@/lib/vm-catalog';
 import { vmStorageName } from '@/lib/vm-id';
+import { startVmKernel } from '@/lib/vm-kernel';
 import type { VmPage } from '@/lib/vm-route';
-import { mergeVmSettings, requiresVmRestart, type VmSettings } from '@/lib/vm-settings';
+import { requiresVmRestart, withoutVmAuthKey, type VmSettings } from '@/lib/vm-settings';
 import {
   errorMessage, type DisplayInput, type ViewEvent, type ViewRequest,
   type VmCommand, type VmCommandResult, type VmControlAction, type VmState,
@@ -25,7 +25,7 @@ export interface View {
   send(message: ViewEvent): void;
 }
 
-type RunningVm = Awaited<ReturnType<typeof startDebian>> & { settings: VmSettings; peripherals: Peripherals };
+type RunningVm = Awaited<ReturnType<typeof startVmKernel>> & { settings: VmSettings; peripherals: Peripherals };
 
 export class VmRuntime {
   #state: VmState = { phase: 'idle' };
@@ -142,7 +142,7 @@ export class VmRuntime {
     if (!vm || this.#state.phase !== 'running') return;
     this.#update({ phase: 'stopping' });
     if (!(await vm.sync({ timeout: 5000 }).catch(() => false))) {
-      this.#update({ diskNotice: 'Debian could not confirm that all disk writes were saved.' });
+      this.#update({ diskNotice: 'The guest could not confirm that all disk writes were saved.' });
     }
     await vm.stop();
     await this.#lifecycle;
@@ -150,7 +150,7 @@ export class VmRuntime {
 
   async #suspend(auto = false) {
     const running = this.#running;
-    if (!running || this.#state.phase !== 'running') throw new Error('Start Debian before suspending it.');
+    if (!running || this.#state.phase !== 'running') throw new Error('Start the VM before suspending it.');
     const { vm, settings } = running;
     this.#update({ phase: 'suspending' });
     try {
@@ -158,7 +158,7 @@ export class VmRuntime {
         commitTimeoutMs: 60_000,
         commit: async (snapshot, signal) => {
           await storeSavedSession(this.id, {
-            settings: { ...settings, network: { ...settings.network, authKey: '' } },
+            settings: withoutVmAuthKey(settings),
             consoleLog: this.#consoleLog,
           }, snapshot, signal);
           this.#autoResume = auto;
@@ -232,6 +232,9 @@ export class VmRuntime {
     if (view.page === '/preview.html' && command.type === 'preview-fetch' && view.port && running) {
       return fetchGuestPage(running.vm, view.port, command.path);
     }
+    if (view.page === '/console.html' && command.type === 'vm-control' && command.vmId === this.id && command.action === 'start') {
+      return this.control('start');
+    }
     if (view.page !== '/machine.html') throw new Error('This action is available in VM settings.');
     if (command.type === 'vm-control') {
       if (command.vmId !== this.id || command.action === 'delete') throw new Error('This action is unavailable in VM settings.');
@@ -255,7 +258,7 @@ export class VmRuntime {
       return command.type === 'disk-import' ? importDisk(this.id, command.file) : resetDisk(this.id);
     }
     if (command.type === 'device-status') return running?.peripherals.status() ?? { serial: [], usb: [], bluetooth: { enabled: false, devices: [] } };
-    if (!running || this.#state.phase !== 'running') throw new Error('Start Debian first.');
+    if (!running || this.#state.phase !== 'running') throw new Error('Start the VM first.');
     const { vm, peripherals } = running;
     switch (command.type) {
       case 'disk-sync':
@@ -308,7 +311,7 @@ export class VmRuntime {
 
   async #run(resume: boolean) {
     await navigator.locks.request(vmStorageName(this.id), { ifAvailable: true }, async (lock) => {
-      if (!lock) throw new Error('The Debian disk is already in use.');
+      if (!lock) throw new Error('The VM disk is already in use.');
 
       const config = await browser.runtime.sendMessage({ type: 'vm-boot-settings', vmId: this.id }) as {
         settings?: VmSettings;
@@ -320,7 +323,7 @@ export class VmRuntime {
       const saved = resume ? await loadSavedSession(this.id) : undefined;
       if (resume && !saved) throw new Error('The saved session is missing.');
       const { identity, global } = config;
-      const settings = saved ? mergeVmSettings(saved.header.settings) : config.settings;
+      const settings = saved?.header.settings ?? config.settings;
       this.#idleSeconds = config.settings.session.idleSeconds;
       this.#log = '';
       this.#consoleLog = saved?.header.consoleLog ?? '';
@@ -331,14 +334,14 @@ export class VmRuntime {
       let identityWrites = Promise.resolve();
       let vm: WorkerKernel | undefined;
       try {
-        const runtime = await startDebian({
+        const runtime = await startVmKernel({
           settings,
           diskName: settings.storage.enabled ? await activeDiskName(this.id) : undefined,
           identity,
           restore: saved?.snapshot,
           signal: controller.signal,
           reserveResources: (allocation, memoryMiB) => this.resources.reserve(this.id, allocation, global.resources, memoryMiB),
-          onDiskError: () => this.#update({ diskNotice: 'Debian reported a disk write error.' }),
+          onDiskError: () => this.#update({ diskNotice: 'The guest reported a disk write error.' }),
           onLog: (message) => { this.#log = (this.#log + message + '\n').slice(-80_000); },
           onOutput: (bytes) => {
             const data = consoleDecoder.decode(bytes, { stream: true });
@@ -384,12 +387,12 @@ export class VmRuntime {
         this.#update({
           phase: 'running',
           settingsChanged: this.#state.settingsChanged || requiresVmRestart(settings, config.settings) || restoredComputeDiffers,
-          hardware: { ...allocation, transport: vm.transport, display: !!vm.display, audio: !!runtime.audio },
+          hardware: { ...allocation, image: settings.image, transport: vm.transport, display: !!vm.display, audio: !!runtime.audio },
         });
         this.#scheduleIdleSuspend();
 
         const { kind, reason } = await vm.exited;
-        if (kind !== 'halt' && kind !== 'stopped') throw new Error(reason || `Debian exited (${kind}).`);
+        if (kind !== 'halt' && kind !== 'stopped') throw new Error(reason || `The guest exited (${kind}).`);
       } finally {
         const running = this.#running;
         this.#running = undefined;

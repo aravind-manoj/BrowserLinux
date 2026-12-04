@@ -1,68 +1,174 @@
 import { createRoot } from 'react-dom/client';
-import { ExtensionPage } from '@/components/extension-page';
-import { OpenTerminalButton } from '@/components/open-terminal-button';
+import {
+  Activity, ArrowDown, ArrowRight, ArrowUpRight, Cpu, HardDrive, Monitor, Network, PanelsTopLeft, Server, Usb, type LucideIcon,
+} from 'lucide-react';
+import { BrandLogo } from '@/components/brand-logo';
+import { OpenVmManagerButton } from '@/components/open-vm-manager-button';
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { unkernelRepository } from '@/lib/bundled-debian';
+import { useExtensionTheme, useGlobalPreferences } from '@/lib/use-settings';
 import '@/styles/global.css';
 
-function Setup() {
-  return (
-    <ExtensionPage page="setup">
-      <div className="grid items-center gap-6 pb-9 md:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] md:gap-12 md:pb-14">
-        <div>
-          <h1 className="page-title">Set up Debian</h1>
-          <p className="mt-4 max-w-md text-pretty leading-relaxed text-muted">
-            Run Debian 13 alongside your tabs. Your files are saved in this browser profile.
-          </p>
-        </div>
-        <section aria-labelledby="terminal-title" className="rounded-xl border border-line bg-surface p-5 sm:p-6">
-          <h2 id="terminal-title" className="text-lg font-semibold tracking-tight">Debian terminal</h2>
-          <p className="mt-1 mb-4 text-sm leading-relaxed text-muted">Ready to use offline on first install.</p>
-          <div className="flex flex-wrap items-center gap-3">
-            <OpenTerminalButton className="button-primary" />
-          </div>
-        </section>
-      </div>
+interface Feature {
+  title: string;
+  description: string;
+  icon: LucideIcon;
+}
 
-      <section aria-labelledby="tailscale-title" className="grid items-start gap-6 border-t border-line pt-8 md:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)] md:gap-12 md:pt-10">
-        <div>
-          <h2 id="tailscale-title" className="text-2xl font-semibold tracking-tight">Tailscale networking</h2>
-          <p className="mt-2 mb-4 max-w-xs text-sm leading-relaxed text-muted">
-            Route Debian’s IPv4 traffic and DNS through an exit node in your tailnet.
-          </p>
-          <a href="./options.html" className="button">Configure networking</a>
-        </div>
-        <ol className="list-decimal divide-y divide-line rounded-xl border border-line bg-surface pr-5 pl-9 text-sm marker:font-mono marker:text-muted sm:pr-6 sm:pl-10">
-          <li className="py-4 pl-1">
-            <h3 className="font-semibold">Enable an exit node</h3>
-            <p className="mt-1 leading-relaxed text-muted">
-              Install Tailscale on your exit device and enable <strong>Run as exit node</strong>.
-              If it’s already enabled, continue to the next step.{' '}
-              <a className="text-link" href="https://tailscale.com/docs/features/exit-nodes/configure" target="_blank" rel="noreferrer">Setup by platform</a>
-            </p>
-          </li>
-          <li className="py-4 pl-1">
-            <h3 className="font-semibold">Find the device address</h3>
-            <p className="mt-1 leading-relaxed text-muted">
-              Check that the exit route is approved and copy the device name or Tailscale IPv4 address.{' '}
-              <a className="text-link" href="https://login.tailscale.com/admin/machines" target="_blank" rel="noreferrer">Tailscale Machines</a>
-            </p>
-          </li>
-          <li className="py-4 pl-1">
-            <h3 className="font-semibold">Save the exit node</h3>
-            <p className="mt-1 leading-relaxed text-muted">
-              In <strong>Settings</strong>, select <strong>Tailscale exit node</strong>, enter the device address, and save.
-            </p>
-          </li>
-          <li className="py-4 pl-1">
-            <h3 className="font-semibold">Sign in from the terminal</h3>
-            <p className="mt-1 leading-relaxed text-muted">
-              Open the terminal and select <strong>Sign in to Tailscale</strong>. Join the same tailnet and approve
-              the <strong>browserlinux</strong> device if required. The access rules must allow it to use the exit node.
-            </p>
-          </li>
-        </ol>
-      </section>
-    </ExtensionPage>
+const browserLinuxFeatures = [
+  { icon: Server, title: 'Separate virtual machines', description: 'Give each Debian guest its own CPU allocation, RAM, settings, and data disk.' },
+  { icon: Monitor, title: 'Console and display', description: 'Open a Debian shell or the guest screen in its own Chrome tab.' },
+  { icon: Activity, title: 'Background sessions', description: 'VMs can keep running after you close their tabs while Chrome stays open.' },
+  { icon: HardDrive, title: 'Disks and saved sessions', description: 'Export a disk backup or suspend a VM to save its memory and running processes.' },
+] satisfies Feature[];
+
+const runtimeFlow = [
+  { icon: PanelsTopLeft, title: 'Chrome extension views', description: 'Manage VMs in the side panel. Console and Display tabs connect to the same guest.' },
+  { icon: Activity, title: 'Background VM host', description: 'A hidden extension page supervises the workers independently of your visible tabs.' },
+  { icon: Cpu, title: 'Debian in a Web Worker', description: 'Unkernel boots the bundled Debian image. Chrome stores each VM’s disk and saved session in your profile.' },
+] satisfies Feature[];
+
+const unkernelFeatures = [
+  { icon: Cpu, title: 'Linux in WebAssembly', description: 'Run ARM64 Linux programs through an emulator and JIT compiler backed by a real Linux kernel.' },
+  { icon: Monitor, title: 'Graphics and media', description: 'Use a virtual framebuffer and audio devices, with optional acceleration through browser APIs.' },
+  { icon: HardDrive, title: 'Persistent disks', description: 'Store ext4 disks and save snapshots that restore suspended guests.' },
+  { icon: Usb, title: 'Browser device access', description: 'Attach supported USB, serial, and Bluetooth Low Energy devices after granting Chrome access.' },
+] satisfies Feature[];
+
+function FeatureDetails({ icon: Icon, title, description }: Feature) {
+  return (
+    <>
+      <span className="grid size-9 shrink-0 place-items-center rounded-lg border bg-background">
+        <Icon className="size-4.5" aria-hidden="true" />
+      </span>
+      <div className="min-w-0">
+        <h3 className="text-sm font-semibold">{title}</h3>
+        <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{description}</p>
+      </div>
+    </>
   );
 }
 
-createRoot(document.getElementById('root')!).render(<Setup />);
+function HowItWorks() {
+  return (
+    <section id="how-it-works" aria-labelledby="architecture-heading" tabIndex={-1} className="grid scroll-mt-6 gap-4">
+      <h2 id="architecture-heading" className="text-2xl font-semibold tracking-tight">How it works</h2>
+      <Card className="gap-0 overflow-hidden bg-surface py-0 shadow-none">
+        <ol aria-label="VM architecture" className="grid divide-y md:grid-cols-3 md:divide-x md:divide-y-0">
+          {runtimeFlow.map((stage, index) => (
+            <li key={stage.title} className="relative flex min-w-0 flex-col gap-3 px-5 py-5 sm:px-6">
+              <FeatureDetails {...stage} />
+              {index < runtimeFlow.length - 1 && (
+                <span aria-hidden="true" className="absolute top-6 -right-3.5 z-10 hidden size-7 place-items-center rounded-full border bg-background text-muted-foreground md:grid">
+                  <ArrowRight className="size-3.5" />
+                </span>
+              )}
+            </li>
+          ))}
+        </ol>
+        <div className="flex flex-col gap-3 border-t px-5 py-5 sm:px-6 md:flex-row md:items-start md:gap-6">
+          <div className="flex min-w-0 flex-1 items-start gap-3">
+            <Network className="mt-0.5 size-4.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <div className="min-w-0">
+              <h3 className="text-sm font-semibold">Optional network access</h3>
+              <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
+                New VMs start offline. To get online, open <strong className="font-medium text-foreground">Configure → Network</strong> and select
+                Tailscale with an approved exit node or enter a Wisp server. Sign in to Tailscale from the manager after starting Debian.
+              </p>
+            </div>
+          </div>
+          <Button asChild variant="outline" size="sm" className="self-start">
+            <a href="https://tailscale.com/docs/features/exit-nodes/configure" target="_blank" rel="noreferrer">
+              Tailscale exit node guide<ArrowUpRight aria-hidden="true" />
+            </a>
+          </Button>
+        </div>
+      </Card>
+    </section>
+  );
+}
+
+function UnkernelFeatures() {
+  return (
+    <section aria-labelledby="unkernel-heading" className="grid gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 id="unkernel-heading" className="text-2xl font-semibold tracking-tight">Powered by Unkernel</h2>
+        <Button asChild variant="outline" size="sm">
+          <a href={unkernelRepository} target="_blank" rel="noreferrer">Unkernel on GitHub<ArrowUpRight aria-hidden="true" /></a>
+        </Button>
+      </div>
+      <Card className="gap-0 bg-surface p-5 shadow-none sm:p-6">
+        <ul className="grid gap-x-8 gap-y-6 sm:grid-cols-2">
+          {unkernelFeatures.map((feature) => (
+            <li key={feature.title} className="flex items-start gap-3">
+              <FeatureDetails {...feature} />
+            </li>
+          ))}
+        </ul>
+      </Card>
+    </section>
+  );
+}
+
+function Welcome() {
+  const preferences = useGlobalPreferences();
+  useExtensionTheme(preferences.appearance.theme);
+
+  return (
+    <main className="mx-auto w-full max-w-6xl px-5 pb-12 sm:px-8 sm:pb-16 lg:px-12">
+      <section aria-labelledby="welcome-heading"
+        className="grid items-center gap-7 border-b py-8 sm:py-12 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] lg:gap-12 lg:py-16">
+        <div>
+          <div className="mb-4 flex items-center gap-2.5">
+            <BrandLogo className="size-10 border" />
+            <span className="text-sm font-semibold">BrowserLinux</span>
+          </div>
+          <h1 id="welcome-heading" className="max-w-[15ch] text-4xl font-semibold tracking-tight sm:text-5xl lg:text-6xl">
+            Run Debian in Chrome
+          </h1>
+          <p className="mt-4 max-w-lg text-base leading-relaxed text-muted-foreground">
+            Create and manage Debian 13 ARM64 virtual machines on your device with the bundled Unkernel runtime.
+          </p>
+          <div className="mt-6 flex flex-wrap items-center gap-2.5">
+            <OpenVmManagerButton variant="default" />
+            <Button asChild variant="outline">
+              <a href="#how-it-works">How it works<ArrowDown aria-hidden="true" /></a>
+            </Button>
+          </div>
+        </div>
+        <Card className="gap-4 bg-surface p-5 shadow-none sm:p-6">
+          <h2 className="text-base font-semibold">Start your first VM</h2>
+          <ol className="ml-5 list-decimal space-y-3 text-sm leading-relaxed text-muted-foreground marker:font-mono">
+            <li className="pl-1">
+              Choose <strong className="font-medium text-foreground">Create VM</strong> in the side panel and review the machine’s CPU, memory, and storage.
+            </li>
+            <li className="pl-1">
+              Click <strong className="font-medium text-foreground">Start</strong>, then open <strong className="font-medium text-foreground">Console</strong> for a
+              shell or <strong className="font-medium text-foreground">Display</strong> for the guest screen.
+            </li>
+          </ol>
+        </Card>
+      </section>
+
+      <div className="grid gap-9 pt-8 sm:gap-11 sm:pt-10">
+        <section aria-labelledby="features-heading" className="grid gap-4">
+          <h2 id="features-heading" className="text-2xl font-semibold tracking-tight">BrowserLinux features</h2>
+          <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {browserLinuxFeatures.map((feature) => (
+              <li key={feature.title}>
+                <Card className="h-full gap-3 bg-surface p-4 shadow-none sm:p-5">
+                  <FeatureDetails {...feature} />
+                </Card>
+              </li>
+            ))}
+          </ul>
+        </section>
+        <HowItWorks />
+        <UnkernelFeatures />
+      </div>
+    </main>
+  );
+}
+
+createRoot(document.getElementById('root')!).render(<Welcome />);

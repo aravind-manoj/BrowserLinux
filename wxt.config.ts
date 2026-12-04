@@ -2,6 +2,7 @@ import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'wxt';
 import { prepareDebianImage } from './build/debian-image';
 import { prepareUnkernelAssets } from './build/unkernel-assets';
+import { extensionIcons } from './lib/extension-icons';
 
 export default defineConfig({
   modules: ['@wxt-dev/module-react'],
@@ -9,11 +10,15 @@ export default defineConfig({
   manifestVersion: 3,
   manifest: {
     name: 'BrowserLinux',
-    description: 'A local Debian terminal in your browser side panel.',
+    description: 'A local Debian virtual machine manager for Chrome.',
     minimum_chrome_version: '137',
-    action: { default_title: 'BrowserLinux' },
-    permissions: ['storage', 'unlimitedStorage'],
+    icons: extensionIcons('dark'),
+    action: { default_title: 'BrowserLinux', default_icon: extensionIcons('dark') },
+    permissions: ['offscreen', 'storage', 'unlimitedStorage'],
     host_permissions: ['https://controlplane.tailscale.com/*'],
+    optional_host_permissions: ['https://*/*'],
+    cross_origin_opener_policy: { value: 'same-origin' },
+    cross_origin_embedder_policy: { value: 'require-corp' },
     content_security_policy: {
       extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self';",
     },

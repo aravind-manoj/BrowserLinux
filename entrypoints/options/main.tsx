@@ -1,24 +1,158 @@
+import { useEffect, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
-import { ExtensionPage } from '@/components/extension-page';
-import { NetworkSettingsForm } from './network-settings-form';
+import { Gauge, Info, Keyboard, Palette, Power } from 'lucide-react';
+import { BrandLogo } from '@/components/brand-logo';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { OpenVmManagerButton } from '@/components/open-vm-manager-button';
+import { CountSelect, SettingRow, SettingsGroup, SettingsMenuButton, Toggle } from '@/components/settings-controls';
+import { defaultGlobalSettings, type GlobalSettings } from '@/lib/global-settings';
+import { useExtensionTheme, useVmShortcuts } from '@/lib/use-settings';
+import { cn } from '@/lib/utils';
+import { loadGlobalSettings, saveGlobalSettings } from '@/lib/vm-catalog';
+import { errorMessage } from '@/lib/vm-protocol';
+import { AboutSettings } from './about';
 import '@/styles/global.css';
 
+const categories = [
+  { id: 'appearance', label: 'Appearance', icon: Palette, description: 'Choose the extension theme and console appearance.' },
+  { id: 'resources', label: 'Resources', icon: Gauge, description: 'Set the combined resource budget for active virtual machines.' },
+  { id: 'startup', label: 'Startup', icon: Power, description: 'Choose what opens when a virtual machine starts.' },
+  { id: 'keyboard', label: 'Keyboard', icon: Keyboard, description: 'Manage shortcuts for BrowserLinux pages.' },
+  { id: 'about', label: 'About', icon: Info, description: 'Version, source code, and the software behind BrowserLinux.' },
+] as const;
+
+type Category = (typeof categories)[number]['id'];
+const fontSizes = [11, 12, 13, 14, 15, 16, 18, 20, 22, 24];
+
 function Options() {
+  const [category, setCategory] = useState<Category>(() => categories.find(({ id }) => `#${id}` === location.hash)?.id ?? 'appearance');
+  const [settings, setSettings] = useState(defaultGlobalSettings);
+  const [saved, setSaved] = useState<GlobalSettings>();
+  const [feedback, setFeedback] = useState<{ error: boolean; text: string }>();
+  const [saving, setSaving] = useState(false);
+  const selected = categories.find(({ id }) => id === category)!;
+  const dirty = !!saved && saved !== settings && JSON.stringify(saved) !== JSON.stringify(settings);
+  const { appearance, terminal, keyboard, startup, resources } = settings;
+  useExtensionTheme(appearance.theme);
+  useVmShortcuts(saved?.keyboard.shortcuts ?? true);
+
+  useEffect(() => {
+    void loadGlobalSettings().then((current) => { setSettings(current); setSaved(current); })
+      .catch((error: unknown) => setFeedback({ error: true, text: errorMessage(error) }));
+  }, []);
+
+  function select(id: Category) {
+    setCategory(id);
+    history.replaceState(null, '', '#' + id);
+  }
+
+  function update<Key extends keyof GlobalSettings>(section: Key, changes: Partial<GlobalSettings[Key]>) {
+    setSettings((current) => ({ ...current, [section]: { ...current[section], ...changes } }));
+    setFeedback(undefined);
+  }
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!dirty || saving) return;
+    setSaving(true);
+    try {
+      if (Object.values(resources).some((limit) => !Number.isSafeInteger(limit) || limit < 0) || resources.maxRunning < 1) {
+        select('resources');
+        throw new Error('Enter whole numbers and allow at least one active VM.');
+      }
+      await saveGlobalSettings(settings);
+      setSaved(settings);
+      setFeedback({ error: false, text: 'Settings saved.' });
+    } catch (error) {
+      setFeedback({ error: true, text: errorMessage(error) });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function resourceLimit(key: keyof GlobalSettings['resources'], label: string, hint: string, min = 0) {
+    return <SettingRow label={label} hint={hint}>
+      <Input type="number" className="font-mono" min={min} step={1} required value={Number.isNaN(resources[key]) ? '' : resources[key]}
+        onChange={(event) => update('resources', { [key]: event.target.valueAsNumber })} />
+    </SettingRow>;
+  }
+
   return (
-    <ExtensionPage page="settings">
-      <h1 className="page-title">Settings</h1>
-      <section aria-labelledby="network-title" className="mt-8 grid items-start gap-5 border-t border-line pt-8 md:mt-12 md:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)] md:gap-12">
-        <div>
-          <h2 id="network-title" className="text-2xl font-semibold tracking-tight">Networking</h2>
-          <p className="mt-2 max-w-xs text-sm leading-relaxed text-muted">
-            Network changes take effect the next time Debian starts.
-          </p>
+    <div className="settings-layout min-h-dvh">
+      <aside className="settings-rail">
+        <div className="flex items-center gap-3 px-5 pt-6 pb-4 md:px-6 md:pt-8">
+          <BrandLogo />
+          <h1 className="text-xl font-semibold tracking-tight">Extension Settings</h1>
         </div>
-        <div className="rounded-xl border border-line bg-surface p-5 sm:p-6">
-          <NetworkSettingsForm />
+        <nav aria-label="Extension Settings" className="grid grid-cols-2 gap-1 px-3 pb-4 md:block">
+          {categories.map(({ id, label, icon: Icon }) => (
+            <SettingsMenuButton key={id} current={id === category ? 'page' : undefined} onClick={() => select(id)}>
+              <Icon aria-hidden="true" />{label}
+            </SettingsMenuButton>
+          ))}
+        </nav>
+      </aside>
+
+      <main className="min-w-0">
+        <div className="mx-auto flex min-h-full max-w-5xl flex-col px-5 pt-7 md:px-8 md:pt-11 lg:px-12">
+          <div className="mb-6 border-b border-border pb-5">
+            <h2 className="text-3xl font-semibold tracking-tight md:text-4xl">{selected.label}</h2>
+            <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{selected.description}</p>
+          </div>
+          {category === 'about' ? <AboutSettings /> : <form onSubmit={save} className="flex flex-1 flex-col">
+            <fieldset disabled={!saved || saving} className="grid min-w-0 gap-4 pb-6 disabled:opacity-70">
+              {category === 'appearance' && <>
+                <SettingsGroup title="Workspace">
+                  <SettingRow label="Extension theme">
+                    <NativeSelect value={appearance.theme} onChange={(event) => update('appearance', { theme: event.target.value as typeof appearance.theme })}>
+                      <NativeSelectOption value="dark">Dark</NativeSelectOption><NativeSelectOption value="light">Light</NativeSelectOption><NativeSelectOption value="system">System</NativeSelectOption>
+                    </NativeSelect>
+                  </SettingRow>
+                </SettingsGroup>
+                <SettingsGroup title="Console">
+                  <CountSelect label="Font size" value={terminal.fontSize} choices={[[0, 'Auto'], ...fontSizes.map((size) => [size, `${size} px`] as const)]} onChange={(fontSize) => update('terminal', { fontSize })} />
+                  <SettingRow label="Terminal colors" hint="ANSI colors are available in each palette.">
+                    <NativeSelect value={terminal.theme} onChange={(event) => update('terminal', { theme: event.target.value as typeof terminal.theme })}>
+                      <NativeSelectOption value="auto">Follow extension</NativeSelectOption><NativeSelectOption value="dark">Dark</NativeSelectOption><NativeSelectOption value="light">Light</NativeSelectOption>
+                    </NativeSelect>
+                  </SettingRow>
+                </SettingsGroup>
+              </>}
+              {category === 'resources' && <SettingsGroup title="Concurrent guests">
+                {resourceLimit('maxRunning', 'Maximum active VMs', 'A VM counts toward this limit while it starts, runs, or shuts down.', 1)}
+                {resourceLimit('maxCpus', 'Total vCPU limit', 'Enter 0 to use the host thread count when multiple VMs run.')}
+                {resourceLimit('maxMemoryMiB', 'Total guest RAM limit (MiB)', 'Enter 0 to use twice the recommended guest RAM when multiple VMs run.')}
+                <p className="px-4 py-3 text-xs text-muted-foreground sm:px-5">New starts and resumes use these limits. Each VM’s CPU and RAM allocation is set in the VM manager.</p>
+              </SettingsGroup>}
+              {category === 'startup' && <SettingsGroup title="VM boot">
+                <Toggle label="Open kernel console on boot" checked={startup.openConsole} onChange={(openConsole) => update('startup', { openConsole })} />
+              </SettingsGroup>}
+              {category === 'keyboard' && <SettingsGroup title="Page shortcuts">
+                <Toggle label="Enable extension shortcuts" hint="VM actions target the selected machine or the machine attached to the current tab." checked={keyboard.shortcuts} onChange={(shortcuts) => update('keyboard', { shortcuts })} />
+                <dl className="grid gap-2 px-4 py-3.5 text-sm sm:px-5">
+                  {Object.entries({ 'Extension Settings': 'S', 'Kernel console': 'C', 'Guest display': 'D' }).map(([label, key]) => (
+                    <div key={key} className="flex items-center justify-between gap-3">
+                      <dt>{label}</dt><dd><kbd className="rounded border border-border bg-background px-2 py-0.5 font-mono text-xs text-muted-foreground">Ctrl + Alt + {key}</kbd></dd>
+                    </div>
+                  ))}
+                </dl>
+              </SettingsGroup>}
+            </fieldset>
+            <div className="sticky bottom-0 mt-auto flex flex-wrap items-center gap-2 border-t border-border bg-background py-3">
+              <p role={feedback?.error ? 'alert' : 'status'} className={cn('min-w-36 basis-full text-xs text-muted-foreground md:flex-1 md:basis-auto',
+                dirty && 'text-warning', feedback && (feedback.error ? 'text-destructive' : 'text-success'))}>
+                {feedback?.text ?? (dirty ? 'Unsaved changes' : '')}
+              </p>
+              {dirty && saved && <Button type="button" variant="outline" disabled={saving} onClick={() => { setSettings(saved); setFeedback(undefined); }}>Discard changes</Button>}
+              <OpenVmManagerButton />
+              <Button type="submit" disabled={!dirty || saving}>{saving ? 'Saving…' : 'Save settings'}</Button>
+            </div>
+          </form>}
         </div>
-      </section>
-    </ExtensionPage>
+      </main>
+    </div>
   );
 }
 

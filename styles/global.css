@@ -1,50 +1,92 @@
 @import "tailwindcss" source(none);
+@import "tw-animate-css";
 @source "../components";
 @source "../entrypoints";
 
-@theme static {
-  --color-canvas: #0b0b0b;
-  --color-surface: #141414;
-  --color-raised: #202020;
-  --color-line: #303030;
-  --color-muted: #aaaaaa;
-  --color-foreground: #f2f2f2;
-  --color-terminal: #090909;
-  --color-selection: #424242;
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-surface: var(--surface);
+  --color-card: var(--background);
+  --color-card-foreground: var(--foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
 }
 
 @layer base {
-  html {
-    @apply scheme-dark;
+  :root {
+    color-scheme: light;
+    --background: #fff;
+    --foreground: #000;
+    --surface: #f5f5f5;
+    --muted-foreground: #5c5c5c;
+    --primary: oklch(0.205 0 0);
+    --primary-foreground: oklch(0.985 0 0);
+    --accent: oklch(0.97 0 0);
+    --accent-foreground: oklch(0.205 0 0);
+    --ring: oklch(0.708 0 0);
+    --success: #086b42;
+    --warning: #805200;
+    --destructive: #b4232c;
+    --destructive-foreground: #fff;
+    --border: color-mix(in srgb, var(--foreground) 16%, transparent);
+    --input: color-mix(in srgb, var(--foreground) 24%, transparent);
+    --radius: 0.625rem;
   }
 
-  body {
-    @apply bg-canvas text-foreground antialiased;
+  .dark {
+    color-scheme: dark;
+    --background: #000;
+    --foreground: #fff;
+    --surface: #0e0e0e;
+    --muted-foreground: #a3a3a3;
+    --primary: oklch(0.922 0 0);
+    --primary-foreground: oklch(0.205 0 0);
+    --accent: oklch(0.269 0 0);
+    --accent-foreground: oklch(0.985 0 0);
+    --ring: oklch(0.556 0 0);
+    --success: #42eb98;
+    --warning: #f9c659;
+    --destructive: #ff787f;
+    --destructive-foreground: #000;
   }
 
-  :focus-visible {
-    @apply outline-2 outline-offset-2 outline-foreground;
-  }
+  * { @apply border-border; }
+  body { @apply bg-background text-foreground antialiased; }
+  button:enabled { @apply cursor-pointer; }
 }
 
 @layer components {
-  .page-title {
-    @apply text-4xl leading-none font-semibold tracking-[-0.05em] sm:text-6xl;
+  .brand-mark {
+    mask: url('/icon/logo.svg') center / 145% no-repeat;
   }
 
-  .button {
-    @apply inline-flex min-h-10 cursor-pointer items-center justify-center rounded-md border border-line bg-surface px-3.5 text-sm font-medium hover:border-muted hover:bg-raised disabled:cursor-default disabled:opacity-50;
+  .settings-rail {
+    @apply border-b bg-surface md:sticky md:top-0 md:flex md:h-dvh md:flex-col md:border-r md:border-b-0;
   }
 
-  .button-primary {
-    @apply border-foreground bg-foreground text-canvas hover:border-white hover:bg-white;
+  .settings-layout { @apply md:grid md:grid-cols-[15.5rem_minmax(0,1fr)] lg:grid-cols-[17.5rem_minmax(0,1fr)]; }
+  .setup-layout { @apply flex flex-col md:grid md:grid-cols-[minmax(16rem,33vw)_minmax(0,1fr)]; }
+
+  .setup-aside {
+    @apply border-b bg-surface px-5 py-6 md:sticky md:top-0 md:h-dvh md:overflow-y-auto md:border-r md:border-b-0 md:px-7 md:py-9 lg:px-10;
   }
 
-  .button-compact {
-    @apply min-h-8 px-2.5 text-xs;
-  }
-
-  .text-link {
-    @apply rounded-sm text-foreground underline decoration-muted underline-offset-4 hover:decoration-foreground;
-  }
+  .setup-steps { @apply grid gap-1; }
 }

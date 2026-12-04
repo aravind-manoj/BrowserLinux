@@ -1,87 +1,148 @@
+import { useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { TailscaleStatus } from 'unkernel/web';
+import { ArrowUpRight, ChevronDown, CircleAlert, Plus, Search, Server, Settings } from 'lucide-react';
+import { Collapsible } from 'radix-ui';
 import { browser } from 'wxt/browser';
-import { useTerminalSession } from './use-terminal-session';
+import { BrandLogo } from '@/components/brand-logo';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { FlickeringGrid } from '@/components/ui/flickering-grid';
+import { Input } from '@/components/ui/input';
+import { VmStatus } from '@/components/vm-status';
+import { useExtensionTheme, useGlobalPreferences, useVmCatalog, useVmShortcuts } from '@/lib/use-settings';
+import { errorMessage, type VmState } from '@/lib/vm-protocol';
+import { formatRam } from '@/lib/vm-settings';
+import { useVmView } from '@/lib/use-vm-view';
+import { VmControls } from './vm-controls';
 import '@/styles/global.css';
-import '@xterm/xterm/css/xterm.css';
 
-const phaseLabels = {
-  starting: 'Starting Debian…',
-  running: 'Shell',
-  stopping: 'Saving disk…',
-  stopped: 'Debian stopped',
-  failed: 'Debian failed',
-};
-
-function getNetworkStatus(exitNode: string, status?: TailscaleStatus) {
-  if (status?.state === 'needs-login') return 'Sign in to join your tailnet.';
-  if (status?.state === 'needs-machine-auth') return 'Approve browserlinux in Tailscale Machines.';
-  if (status?.exitNode?.usable) return `Exit node · ${status.exitNode.peer?.name ?? exitNode}`;
-  if (status?.error) return `Tailscale · ${status.error}`;
-  if (status?.state === 'running') return `Exit node unavailable · ${status.exitNode?.reason ?? 'connecting'}`;
-  return 'Connecting to Tailscale…';
-}
+const checking: VmState = { phase: 'idle' };
 
 function SidePanel() {
-  const { hostRef, session, start, stop } = useTerminalSession();
-  const { phase, settings, tailscale } = session;
-  const active = phase === 'starting' || phase === 'running';
-  const loginUrl = URL.parse(tailscale?.authURL ?? '');
+  const [activeId, setActiveId] = useState<string>();
+  const [query, setQuery] = useState('');
+  const [status, setStatus] = useState<Record<string, VmState>>({});
+  const [message, setMessage] = useState('');
+  const resultsRef = useRef<HTMLDivElement>(null);
+  const { catalog, error } = useVmCatalog();
+  const preferences = useGlobalPreferences();
+  const { connection, error: hostError } = useVmView('manager', (event) => {
+    if (event.type === 'machine-state') setStatus((current) => ({ ...current, [event.vmId]: event.state }));
+    if (event.type === 'error') setMessage(event.message);
+  });
+  const machines = catalog?.machines ?? [];
+  const search = query.trim().toLocaleLowerCase();
+  const visible = machines.filter(({ name }) => name.toLocaleLowerCase().includes(search));
+  let running = 0;
+  let suspended = 0;
+  for (const { id, deleting } of machines) {
+    if (deleting) continue;
+    const phase = status[id]?.phase;
+    if (phase === 'running') running++;
+    if (phase === 'suspended') suspended++;
+  }
+  const activeMachine = machines.find(({ id, deleting }) => id === activeId && !deleting);
+  const notice = error || hostError || message;
+  useExtensionTheme(preferences.appearance.theme);
+  useVmShortcuts(preferences.keyboard.shortcuts, activeMachine?.id);
+
+  function report(failure: unknown) { setMessage(errorMessage(failure)); }
 
   return (
-    <main className="flex h-dvh flex-col">
-      <header className="flex shrink-0 items-center gap-2.5 border-b border-line px-3 py-3">
-        <img src="/icon/32.png" width="32" height="32" alt="" className="shrink-0" />
-        <div className="min-w-0 flex-1">
-          <h1 className="truncate text-sm leading-tight font-semibold">Debian 13</h1>
-          <p className="truncate font-mono text-xs leading-tight text-muted">BrowserLinux</p>
-        </div>
-        <button
-          type="button"
-          className="button button-compact shrink-0"
-          onClick={() => void browser.runtime.openOptionsPage().catch(console.error)}
-        >
-          Settings
-        </button>
+    <main className="flex h-dvh min-w-0 flex-col">
+      <header className="flex shrink-0 items-center justify-between gap-3 border-b bg-background px-4 py-2.5">
+        <BrandLogo label="BrowserLinux" className="size-10" />
+        <Button type="button" variant="outline" size="icon" aria-label="Settings" title="Settings"
+          onClick={() => void browser.runtime.openOptionsPage().catch(report)}>
+          <Settings className="size-4.5" aria-hidden="true" />
+        </Button>
       </header>
 
-      <section
-        className="m-2.5 flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-line bg-terminal"
-        aria-label="Terminal session"
-      >
-        <div className="flex min-h-11 shrink-0 items-center justify-between gap-2 border-b border-line bg-surface px-3 py-1.5">
-          <div className="flex min-w-0 items-center gap-2" role="status">
-            <span className={`size-2 shrink-0 rounded-full border border-muted ${phase === 'running' ? 'bg-foreground' : ''}`} aria-hidden="true" />
-            <span className="truncate font-mono text-xs">{phaseLabels[phase]}</span>
+      <section className="flex min-h-0 flex-1 flex-col" aria-labelledby="machine-list-title">
+        <div className="shrink-0 px-4 pt-4 pb-3">
+          <div className="mx-auto max-w-xl">
+            <Button type="button" className="group relative isolate grid h-auto min-h-21 w-full grid-cols-[auto_minmax(0,1fr)_auto] gap-3 overflow-hidden rounded-xl px-3.5 py-3.5 text-left"
+              onClick={() => void browser.tabs.create({ url: browser.runtime.getURL('/machine.html') }).catch(report)}>
+              <FlickeringGrid className="-z-10 text-primary-foreground" maxOpacity={0.24} />
+              <span className="grid size-11 shrink-0 place-items-center rounded-lg bg-primary-foreground/10">
+                <Plus className="size-5" aria-hidden="true" />
+              </span>
+              <span className="min-w-0 whitespace-normal">
+                <span className="block text-base leading-tight font-semibold">Create VM</span>
+                <span className="mt-1 block text-xs leading-snug font-normal text-primary-foreground/90">Set up a new Debian machine</span>
+              </span>
+              <ArrowUpRight aria-hidden="true" className="self-start motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5 motion-safe:group-hover:-translate-y-0.5" />
+            </Button>
+
+            <h1 id="machine-list-title" className="mt-6 mb-2.5 text-sm leading-none font-semibold">Virtual Machines</h1>
+            <div className="group relative">
+              <Search aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground group-focus-within:text-primary" />
+              <Input type="search" aria-label="Search virtual machines" placeholder="Search virtual machines" value={query}
+                onChange={(event) => {
+                  setQuery(event.target.value);
+                  resultsRef.current?.scrollTo(0, 0);
+                }} className="bg-surface pl-9" />
+            </div>
           </div>
-          {phase === 'running' && <button type="button" className="button button-compact shrink-0" onClick={stop}>Stop</button>}
-          {(phase === 'stopped' || phase === 'failed') && (
-            <button type="button" className="button button-primary button-compact shrink-0" onClick={start}>Start</button>
-          )}
         </div>
-        <div className="min-h-0 min-w-0 flex-1 overflow-hidden p-2.5 grayscale">
-          <div ref={hostRef} className="size-full overflow-hidden" aria-label="Debian terminal" />
+        <div ref={resultsRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-4">
+          <div className="mx-auto max-w-xl">
+            {notice && <Alert variant="destructive" className="mb-3">
+              <CircleAlert aria-hidden="true" /><AlertDescription className="wrap-anywhere">{notice}</AlertDescription>
+            </Alert>}
+            {!catalog && !error && <p className="py-2 text-sm text-muted-foreground" role="status">Loading virtual machines…</p>}
+            {catalog && !visible.length && (
+              <Card className="items-center gap-2 border-dashed bg-surface px-4 py-7 text-center shadow-none">
+                {search ? <Search className="size-5 text-muted-foreground" aria-hidden="true" /> : <Server className="size-5 text-primary" aria-hidden="true" />}
+                <p className="text-sm font-medium">{search ? 'No matching virtual machines' : 'No virtual machines yet'}</p>
+                <p className="text-xs text-muted-foreground">{search ? 'Try a different machine name.' : 'Create a VM to get started with Debian.'}</p>
+              </Card>
+            )}
+            {visible.length > 0 && <ul aria-labelledby="machine-list-title" className="grid gap-3">
+              {visible.map((machine) => {
+                const state = status[machine.id] ?? checking;
+                const allocation = state.phase === 'running' ? state.hardware : undefined;
+                const cpus = allocation?.cpus ?? machine.settings.cpu.cores;
+                const ram = allocation?.memoryMiB ?? machine.settings.memory.mib;
+                const title = 'machine-' + machine.id;
+                return (
+                  <li key={machine.id} className="min-w-0">
+                    <Collapsible.Root asChild>
+                      <Card role="group" aria-labelledby={title} className="gap-0 bg-surface py-0 shadow-none">
+                        <div className="relative flex items-center gap-2 px-3 py-3" title={machine.name}>
+                          <div className="min-w-0 flex-1">
+                            <h2 id={title} className="truncate text-sm leading-tight font-semibold">{machine.name}</h2>
+                            <div className="mt-0.5 flex flex-wrap items-center justify-between gap-x-2">
+                              <p className="font-mono text-[11px] text-muted-foreground">{cpus} {cpus === 1 ? 'vCPU' : 'vCPUs'} · {formatRam(ram)}</p>
+                            </div>
+                          </div>
+                          <VmStatus phase={state.phase} deleting={machine.deleting} />
+                          <Collapsible.Trigger asChild>
+                            <Button type="button" variant="ghost" size="icon-sm" aria-label={`${machine.name} controls`}
+                              className="group -mr-1 text-muted-foreground after:absolute after:inset-0">
+                              <ChevronDown aria-hidden="true" className="motion-safe:transition-transform group-data-[state=open]:rotate-180" />
+                            </Button>
+                          </Collapsible.Trigger>
+                        </div>
+                        {/* Keep pending actions and their messages when the card is collapsed. */}
+                        <Collapsible.Content forceMount className="data-[state=closed]:hidden">
+                          <VmControls machine={machine} state={state} connection={connection} onInteract={() => setActiveId(machine.id)} />
+                        </Collapsible.Content>
+                      </Card>
+                    </Collapsible.Root>
+                  </li>
+                );
+              })}
+            </ul>}
+          </div>
         </div>
       </section>
 
-      <footer className="grid max-h-[32dvh] shrink-0 gap-2 overflow-y-auto border-t border-line px-3 py-2.5 text-xs wrap-anywhere text-muted empty:hidden" aria-live="polite">
-        {active && settings && (
-          <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
-            <span className="font-medium text-foreground">Network</span>
-            <span>
-              {settings.mode === 'tailscale' ? getNetworkStatus(settings.exitNode, tailscale) : 'Offline'}
-            </span>
-          </div>
-        )}
-        {active && loginUrl?.origin === 'https://login.tailscale.com' && (
-          <a href={loginUrl.href} target="_blank" rel="noreferrer" className="text-link justify-self-start">
-            Sign in to Tailscale
-          </a>
-        )}
-        {active && session.settingsChanged && <p>Network settings changed. Stop and start Debian to apply them.</p>}
-        {session.identityNotice && <p>{session.identityNotice}</p>}
-        {session.diskNotice && <p>{session.diskNotice}</p>}
-        {session.error && <p role="alert" className="text-foreground">{session.error}</p>}
+      <footer className="shrink-0 border-t bg-background px-4 py-2.5">
+        <p role="status" className="mx-auto max-w-xl text-xs text-muted-foreground tabular-nums">
+          {machines.length} {machines.length === 1 ? 'VM' : 'VMs'} · {running} running · {suspended} suspended
+        </p>
       </footer>
     </main>
   );

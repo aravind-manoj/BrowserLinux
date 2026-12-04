@@ -1,0 +1,136 @@
+import { useState } from 'react';
+import { browser } from 'wxt/browser';
+import { ConfirmAction } from '@/components/confirm-action';
+import { SettingsGroup } from '@/components/settings-controls';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import type { SettingsSection } from '@/components/vm-settings-fields';
+import { bundledDebian, bundledUnkernelRelease } from '@/lib/bundled-debian';
+import { vmPageUrl } from '@/lib/vm-route';
+import { tailnetLoginUrl, type VmSettings } from '@/lib/vm-settings';
+import { Actions, useVmAction, type LiveControlProps } from './control-actions';
+import { PeripheralControls } from './peripheral-controls';
+import { StorageControls } from './storage-controls';
+
+type VmControlProps = LiveControlProps & { vmId: string };
+
+function NetworkControls({ connection, vm, vmId, report }: VmControlProps) {
+  const [port, setPort] = useState(8000);
+  const { busy, perform } = useVmAction(report);
+  const url = tailnetLoginUrl(vm.tailscale?.authURL, vm.network?.controlUrl);
+  return (
+    <>
+      {vm.tailscale && (
+        <SettingsGroup title="Tailnet status">
+          <Actions>
+            <span className="mr-auto text-sm text-muted-foreground">{vm.tailscale.error || vm.tailscale.state.replaceAll('-', ' ')}</span>
+            {url && <Button asChild variant="outline" size="sm"><a href={url} target="_blank" rel="noreferrer">Sign in to Tailscale</a></Button>}
+            <ConfirmAction
+              trigger={<Button type="button" size="sm" variant="outline" disabled={busy || vm.tailscale.state !== 'running'}>Sign out</Button>}
+              title="Sign out of Tailscale?"
+              description="Debian will disconnect from its tailnet and exit node."
+              confirmLabel="Sign out"
+              onConfirm={() => void perform(async () => { await connection?.request({ type: 'tailscale-logout' }); })}
+            />
+          </Actions>
+        </SettingsGroup>
+      )}
+      <SettingsGroup title="Guest web server">
+        <div className="grid gap-2 px-4 py-3.5 sm:px-5">
+          <p className="text-xs leading-relaxed text-muted-foreground">Preview a server listening in Debian, such as python3 -m http.server 8000.</p>
+          <div className="flex items-center gap-2">
+            <Input aria-label="Guest server port" type="number" min={1} max={65535} value={Number.isNaN(port) ? '' : port} className="max-w-27 font-mono" onChange={(event) => setPort(event.target.valueAsNumber)} />
+            <Button type="button" variant="outline" disabled={!Number.isInteger(port) || port < 1 || port > 65535}
+              onClick={() => void browser.tabs.create({ url: vmPageUrl('/preview.html', vmId, { port: String(port) }) })}>Open preview</Button>
+          </div>
+        </div>
+      </SettingsGroup>
+    </>
+  );
+}
+
+function MediaControls({ connection, vm, report }: LiveControlProps) {
+  const { busy, perform } = useVmAction(report);
+  function request(kind: 'audio' | 'video') {
+    void perform(async () => {
+      const stream = await navigator.mediaDevices.getUserMedia({ [kind]: true });
+      stream.getTracks().forEach((track) => track.stop());
+      await connection?.request({ type: 'audio-resume' }).catch(() => {});
+    }, kind === 'audio' ? 'Microphone authorization updated.' : 'Camera authorization updated.');
+  }
+  return (
+    <SettingsGroup title="Chrome device access">
+      <Actions>
+        <Button type="button" variant="outline" size="sm" disabled={busy || !navigator.mediaDevices} onClick={() => request('audio')}>Allow microphone</Button>
+        <Button type="button" variant="outline" size="sm" disabled={busy || !navigator.mediaDevices} onClick={() => request('video')}>Allow camera</Button>
+        <Button type="button" variant="outline" size="sm" disabled={busy || !connection || vm.phase !== 'running' || !vm.hardware?.audio} onClick={() => void perform(async () => { await connection?.request({ type: 'audio-resume' }); })}>Resume audio</Button>
+      </Actions>
+    </SettingsGroup>
+  );
+}
+
+function SessionControls({ connection, vm, vmId, report }: VmControlProps) {
+  const { busy, perform } = useVmAction(report);
+  return (
+    <SettingsGroup title="Saved session">
+      <Actions>
+        <Button type="button" variant="warning" size="sm" disabled={!connection || busy || vm.phase !== 'running'} onClick={() => void perform(async () => {
+          await connection?.request({ type: 'vm-control', vmId, action: 'suspend' });
+        }, 'Session saved.')}>Suspend now</Button>
+        <Button type="button" size="sm" disabled={!connection || busy || vm.phase !== 'suspended'}
+          onClick={() => void perform(async () => { await connection?.request({ type: 'vm-control', vmId, action: 'start' }); })}>Resume session</Button>
+        <ConfirmAction
+          trigger={<Button type="button" size="sm" variant="outline" disabled={!connection || busy || vm.phase !== 'suspended'}>Discard session</Button>}
+          title="Discard the saved session?"
+          description="Saved memory and running processes will be lost. Disk files will be kept."
+          confirmLabel="Discard session"
+          onConfirm={() => void perform(async () => { await connection?.request({ type: 'vm-discard-session' }); }, 'Saved session discarded.')}
+        />
+      </Actions>
+      <p className="px-4 py-3 text-xs leading-relaxed text-muted-foreground sm:px-5">Resume restores guest memory and running processes. The VM reconnects to the network after resuming.</p>
+    </SettingsGroup>
+  );
+}
+
+function Diagnostics({ connection, vm, vmId, report }: VmControlProps) {
+  const [data, setData] = useState<{ log: string; cmdline?: string }>();
+  const { busy, perform } = useVmAction(report);
+  return (
+    <>
+      <SettingsGroup title="Bundled system">
+        <dl className="grid gap-3 px-4 py-4 text-sm sm:px-5">
+          <div className="flex justify-between gap-4"><dt>Guest</dt><dd className="text-muted-foreground">Debian 13 · ARM64</dd></div>
+          <div className="flex flex-wrap justify-between gap-4"><dt>Runtime</dt><dd><Button asChild variant="link" size="sm" className="h-auto p-0"><a href={bundledUnkernelRelease} target="_blank" rel="noreferrer">Unkernel {bundledDebian.release}</a></Button></dd></div>
+          <div className="flex justify-between gap-4"><dt>Transport</dt><dd className="text-muted-foreground">{vm.hardware?.transport ?? 'VM stopped'}</dd></div>
+        </dl>
+      </SettingsGroup>
+      <SettingsGroup title="Kernel diagnostics">
+        <Actions>
+          <Button type="button" variant="outline" size="sm" disabled={!connection || busy} onClick={() => void perform(async () => {
+            if (connection) setData(await connection.request({ type: 'diagnostics' }));
+          })}>Read log</Button>
+          <Button type="button" variant="outline" size="sm" onClick={() => void browser.tabs.create({ url: vmPageUrl('/console.html', vmId) })}>Open console</Button>
+          {data?.log && <Button type="button" variant="outline" size="sm" onClick={() => void perform(() => navigator.clipboard.writeText(data.log), 'Copied the kernel log.')}>Copy log</Button>}
+        </Actions>
+        {data && <pre className="max-h-96 overflow-auto p-4 font-mono text-xs wrap-anywhere whitespace-pre-wrap text-muted-foreground sm:px-5">{data.cmdline && data.cmdline + '\n\n'}{data.log.trim() || 'The VM has no log yet.'}</pre>}
+      </SettingsGroup>
+    </>
+  );
+}
+
+export function LiveControls({ section, settings, ...props }: VmControlProps & { section: SettingsSection; settings: VmSettings; vmName: string }) {
+  switch (section) {
+    case 'storage': return <StorageControls {...props} />;
+    case 'serial': case 'usb': case 'bluetooth': return <PeripheralControls key={section} kind={section} settings={settings} {...props} />;
+    case 'network': return <NetworkControls {...props} />;
+    case 'sound': return <MediaControls {...props} />;
+    case 'session': return <SessionControls {...props} />;
+    case 'display': return (
+      <SettingsGroup title="Guest screen">
+        <Actions><Button type="button" variant="outline" size="sm" onClick={() => void browser.tabs.create({ url: vmPageUrl('/display.html', props.vmId) })}>Open display</Button></Actions>
+      </SettingsGroup>
+    );
+    case 'about': return <Diagnostics {...props} />;
+    default: return null;
+  }
+}

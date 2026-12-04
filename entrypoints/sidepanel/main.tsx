@@ -54,12 +54,14 @@ function SidePanel() {
 
   return (
     <main className="flex h-dvh min-w-0 flex-col">
-      <header className="flex shrink-0 items-center justify-between gap-3 border-b bg-background px-4 py-2.5">
-        <BrandLogo label="BrowserLinux" className="size-10" />
-        <Button type="button" variant="outline" size="icon" aria-label="Settings" title="Settings"
-          onClick={() => void browser.runtime.openOptionsPage().catch(report)}>
-          <Settings className="size-4.5" aria-hidden="true" />
-        </Button>
+      <header className="shrink-0 border-b bg-background px-4 py-2.5">
+        <div className="mx-auto flex max-w-xl items-center justify-between gap-3">
+          <BrandLogo label="BrowserLinux" className="size-10" />
+          <Button type="button" variant="outline" size="icon" aria-label="Settings" title="Settings"
+            onClick={() => void browser.runtime.openOptionsPage().catch(report)}>
+            <Settings className="size-4.5" aria-hidden="true" />
+          </Button>
+        </div>
       </header>
 
       <section className="flex min-h-0 flex-1 flex-col" aria-labelledby="machine-list-title">

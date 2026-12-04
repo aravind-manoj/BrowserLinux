@@ -3,6 +3,7 @@ import { browser } from 'wxt/browser';
 import { bluetoothChannelPrefix } from '@/lib/bluetooth-protocol';
 import { withBootAssets } from '@/lib/boot-library';
 import type { GlobalSettings } from '@/lib/global-settings';
+import type { HostResources } from '@/lib/host-resources';
 import type { VmRecord } from '@/lib/vm-catalog';
 import { vmStorageName } from '@/lib/vm-id';
 import { startVmKernel } from '@/lib/vm-kernel';
@@ -327,13 +328,14 @@ export class VmRuntime {
         settings?: VmSettings;
         identity?: TailscaleControlState;
         global?: GlobalSettings;
+        host?: HostResources;
         error?: string;
       };
-      if (!config?.settings || !config.global) throw new Error(config?.error ?? 'Could not load VM settings.');
-      const { settings: configured, global, identity } = config;
+      if (!config?.settings || !config.global || !config.host) throw new Error(config?.error ?? 'Could not load VM settings.');
+      const { settings: configured, global, host, identity } = config;
       const saved = resume ? await loadSavedSession(this.id) : undefined;
       const settings = saved?.header.settings ?? configured;
-      await withBootAssets(settings.boot, () => this.#boot(settings, configured, global, identity, saved));
+      await withBootAssets(settings.boot, () => this.#boot(settings, configured, global, host, identity, saved));
     });
   }
 
@@ -341,6 +343,7 @@ export class VmRuntime {
     settings: VmSettings,
     configured: VmSettings,
     global: GlobalSettings,
+    host: HostResources,
     identity: TailscaleControlState | undefined,
     saved: Awaited<ReturnType<typeof loadSavedSession>> | undefined,
   ) {
@@ -355,11 +358,12 @@ export class VmRuntime {
     try {
       const runtime = await startVmKernel({
         settings,
+        host,
         diskName: settings.storage.enabled ? await activeDiskName(this.id) : undefined,
         identity,
         restore: saved?.snapshot,
         signal: controller.signal,
-        reserveResources: (allocation, memoryMiB) => this.resources.reserve(this.id, allocation, global.resources, memoryMiB),
+        reserveResources: (allocation) => this.resources.reserve(this.id, allocation, global.resources, host),
         onDiskError: () => this.#update({ diskNotice: 'The guest reported a disk write error.' }),
         onLog: (message) => { this.#log = (this.#log + message + '\n').slice(-80_000); },
         onOutput: (bytes) => {

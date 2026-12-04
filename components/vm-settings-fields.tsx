@@ -1,8 +1,7 @@
 import { Bluetooth, Cable, Cpu, MonitorCog, HardDrive, Monitor, Moon, Network, Settings2, Usb, Volume2, type LucideIcon } from 'lucide-react';
 import type { TailscaleStatus } from 'unkernel/web';
-import {
-  cpuChoices, displayResolutions, formatRam, memoryChoices, minimumDiskGiB, tailnetEnabled, type VmSettings,
-} from '@/lib/vm-settings';
+import { guestResourceLimits, minimumGuestMemoryMiB, type HostResources } from '@/lib/host-resources';
+import { displayResolutions, formatRam, minimumDiskGiB, tailnetEnabled, type VmSettings } from '@/lib/vm-settings';
 import { CountSelect, SettingRow, SettingsGroup, Toggle } from './settings-controls';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
@@ -48,15 +47,14 @@ interface SettingsFieldsProps {
   section: FieldSection;
   settings: VmSettings;
   onChange(settings: VmSettings): void;
+  host?: HostResources;
   exitNodes?: TailscaleStatus['exitNodes'];
 }
 
-const cpuValues = cpuChoices.map((count) => [count, count + (count === 1 ? ' vCPU' : ' vCPUs')] as const);
-const memoryValues = memoryChoices.map((size) => [size, formatRam(size)] as const);
 const serialValues = [[0, 'Off'], [1, '1 port'], [2, '2 ports'], [3, '3 ports'], [4, '4 ports']] as const;
 const usbValues = [[0, 'Off'], ...Array.from({ length: 8 }, (_, slot) => [slot + 1, (slot + 1) + (slot ? ' ports' : ' port')] as const)] as const;
 
-export function VmSettingsFields({ section, settings, onChange, exitNodes }: SettingsFieldsProps) {
+export function VmSettingsFields({ section, settings, onChange, host, exitNodes }: SettingsFieldsProps) {
   function update<Key extends keyof VmSettings>(key: Key, changes: Partial<VmSettings[Key]>) {
     onChange({ ...settings, [key]: { ...settings[key], ...changes } });
   }
@@ -77,12 +75,21 @@ export function VmSettingsFields({ section, settings, onChange, exitNodes }: Set
   const { cpu, memory, boot, storage, network, display, sound, serial, bluetooth, usb, session } = settings;
 
   switch (section) {
-    case 'compute':
+    case 'compute': {
+      const limits = guestResourceLimits(host);
+      const cpuHint = host ? `${host.cpus} logical ${host.cpus === 1 ? 'processor' : 'processors'} on the host.` : undefined;
+      const memoryHint = host ? `${formatRam(host.memoryMiB)} of physical RAM on the host.` : undefined;
       return (
         <div className="grid gap-4">
           <SettingsGroup title="Resources">
-            <CountSelect label="Virtual CPUs" value={cpu.cores} choices={cpuValues} onChange={(cores) => update('cpu', { cores })} />
-            <CountSelect label="Guest RAM" value={memory.mib} choices={memoryValues} onChange={(mib) => update('memory', { mib })} />
+            <SettingRow label="Virtual CPUs" hint={cpuHint && `${cpuHint} Up to ${limits.cpus} vCPUs per VM.`}>
+              <Input type="number" className="font-mono" min={1} max={limits.cpus} required disabled={!host}
+                value={Number.isNaN(cpu.cores) ? '' : cpu.cores} onChange={(event) => update('cpu', { cores: event.target.valueAsNumber })} />
+            </SettingRow>
+            <SettingRow label="Guest RAM (MiB)" hint={memoryHint && `${memoryHint} Enter ${minimumGuestMemoryMiB}–${limits.memoryMiB} MiB.`}>
+              <Input type="number" className="font-mono" min={minimumGuestMemoryMiB} max={limits.memoryMiB} required disabled={!host}
+                value={Number.isNaN(memory.mib) ? '' : memory.mib} onChange={(event) => update('memory', { mib: event.target.valueAsNumber })} />
+            </SettingRow>
             <Toggle label="Allow smaller allocation" hint="Try lower RAM values when the requested amount cannot be reserved." checked={memory.allowFallback} onChange={(allowFallback) => update('memory', { allowFallback })} />
           </SettingsGroup>
           <SettingsGroup title="Kernel execution">
@@ -92,6 +99,7 @@ export function VmSettingsFields({ section, settings, onChange, exitNodes }: Set
           </SettingsGroup>
         </div>
       );
+    }
     case 'boot':
       return <VmBootFields boot={boot} onChange={(next) => update('boot', next)} />;
     case 'storage':

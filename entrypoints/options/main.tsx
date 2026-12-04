@@ -151,8 +151,8 @@ function Options() {
               </>}
               {category === 'resources' && <SettingsGroup title="Concurrent guests">
                 {resourceLimit('maxRunning', 'Maximum active VMs', 'A VM counts toward this limit while it starts, runs, or shuts down.', 1)}
-                {resourceLimit('maxCpus', 'Total vCPU limit', 'Enter 0 to use the host thread count when multiple VMs run.')}
-                {resourceLimit('maxMemoryMiB', 'Total guest RAM limit (MiB)', 'Enter 0 to use twice the recommended guest RAM when multiple VMs run.')}
+                {resourceLimit('maxCpus', 'Total vCPU limit', 'Enter 0 to use the host’s logical processor count.')}
+                {resourceLimit('maxMemoryMiB', 'Total guest RAM limit (MiB)', 'Enter 0 to use the host’s physical RAM capacity.')}
                 <p className="px-4 py-3 text-xs text-muted-foreground sm:px-5">Each VM’s CPU and RAM allocation is set in the VM manager.</p>
               </SettingsGroup>}
               {category === 'startup' && <SettingsGroup title="VM boot">

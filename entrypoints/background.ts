@@ -1,6 +1,7 @@
 import type { TailscaleControlState } from 'unkernel/web';
 import { extensionIcons, type ColorScheme } from '@/lib/extension-icons';
 import { globalSettingsKey, loadGlobalSettings } from '@/lib/global-settings';
+import { loadHostResources } from '@/lib/host-resources';
 import {
   forgetVm, loadVm, loadVmCatalog, loadVmIdentity, markVmForDeletion, saveVmIdentity, vmCatalogFromStorage, vmCatalogKey,
 } from '@/lib/vm-catalog';
@@ -11,8 +12,8 @@ import { vmPageUrl } from '@/lib/vm-route';
 async function bootSettings(vmId: string) {
   const vm = await loadVm(vmId);
   if (vm.deleting) throw new Error('This VM is waiting to be deleted.');
-  const [identity, global] = await Promise.all([loadVmIdentity(vmId), loadGlobalSettings()]);
-  return { settings: vm.settings, identity, global };
+  const [identity, global, host] = await Promise.all([loadVmIdentity(vmId), loadGlobalSettings(), loadHostResources()]);
+  return { settings: vm.settings, identity, global, host };
 }
 
 export default defineBackground(() => {

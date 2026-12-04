@@ -13,7 +13,7 @@ export default defineConfig({
     minimum_chrome_version: '137',
     icons: extensionIcons('dark'),
     action: { default_title: 'BrowserLinux', default_icon: extensionIcons('dark') },
-    permissions: ['offscreen', 'storage', 'unlimitedStorage'],
+    permissions: ['offscreen', 'storage', 'unlimitedStorage', 'system.cpu', 'system.memory'],
     host_permissions: [
       'https://controlplane.tailscale.com/*',
       'https://api.github.com/*',

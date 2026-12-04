@@ -1,6 +1,7 @@
 import type { CreateKernelOptions, KernelSnapshot, NetSpec, TailscaleControlState, TailscaleEvent, WorkerOption } from 'unkernel/web';
+import type { HostResources } from './host-resources';
 import { loadUnkernel } from './unkernel';
-import { gibibyte, loadBootFiles, memoryChoices, splitList, tailnetEnabled, type VmSettings } from './vm-settings';
+import { gibibyte, loadBootFiles, splitList, tailnetEnabled, validateGuestResources, type VmSettings } from './vm-settings';
 
 export interface VmAllocation {
   cpus: number;
@@ -9,11 +10,12 @@ export interface VmAllocation {
 
 interface StartVmKernelOptions {
   settings: VmSettings;
+  host: HostResources;
   diskName?: string;
   identity?: TailscaleControlState;
   restore?: KernelSnapshot;
   signal: AbortSignal;
-  reserveResources(allocation: VmAllocation, recommendedMemoryMiB: number): void;
+  reserveResources(allocation: VmAllocation): void;
   onTailscale: (event: TailscaleEvent) => void;
   onDiskError: () => void;
   onOutput: (bytes: Uint8Array) => void;
@@ -38,16 +40,17 @@ function makeNetwork(settings: VmSettings['network'], identity?: TailscaleContro
 }
 
 export async function startVmKernel({
-  settings, diskName, identity, restore, signal, reserveResources, onTailscale, onDiskError, onOutput, onLog,
+  settings, host, diskName, identity, restore, signal, reserveResources, onTailscale, onDiskError, onOutput, onLog,
 }: StartVmKernelOptions) {
   const { cpu, memory, storage, display, sound, boot, network } = settings;
+  const cores = restore?.cpus ?? cpu.cores;
+  const memoryMiB = restore ? restore.memory.byteLength / (1024 ** 2) : memory.mib;
+  validateGuestResources(cores, memoryMiB, host);
   const [sdk, { kernel, image }] = await Promise.all([loadUnkernel(), loadBootFiles(boot)]);
   signal.throwIfAborted();
   const cpuBlocker = sdk.webCpuBlocker({ worker: true });
-  const cores = restore?.cpus ?? cpu.cores;
   if (cores > 1 && cpuBlocker) throw new Error(cpuBlocker + ' Set this VM to one vCPU in Compute for a fresh boot.');
-  const memoryMiB = restore ? restore.memory.byteLength / (1024 ** 2) : memory.mib;
-  reserveResources({ cpus: cores, memoryMiB }, sdk.autoMemoryMiB().mib);
+  reserveResources({ cpus: cores, memoryMiB });
 
   let kernelUrl: string | undefined;
   let imageUrl: string | undefined;
@@ -93,7 +96,7 @@ export async function startVmKernel({
       jit: cpu.jit,
       cmdline,
       memoryMiB,
-      memoryFallbackMiB: memory.allowFallback ? memoryChoices.filter((size) => size < memoryMiB).reverse() : [],
+      memoryFallbackMiB: memory.allowFallback ? undefined : [],
       distro: imageUrl,
       disks: storage.enabled ? [{ kind: 'data', backend: 'opfs', template: 'bundled', name: diskName, size: Math.floor(storage.gib * gibibyte) }] : [],
       display: display.enabled || display.gpu ? { width, height } : false,

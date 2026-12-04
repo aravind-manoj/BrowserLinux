@@ -9,6 +9,7 @@ import { Label } from '@/components/ui/label';
 import { NativeSelect, NativeSelectOptGroup, NativeSelectOption } from '@/components/ui/native-select';
 import { VmStatus } from '@/components/vm-status';
 import { settingsMenu, VmSettingsFields, type SettingsSection } from '@/components/vm-settings-fields';
+import { useHostResources } from '@/lib/use-host-resources';
 import { saveVm, vmNameLength, type VmRecord } from '@/lib/vm-catalog';
 import { useVmAction, type Feedback } from '@/lib/use-vm-action';
 import { useVmView } from '@/lib/use-vm-view';
@@ -31,6 +32,7 @@ export function VmEditor({ machine }: { machine: VmRecord }) {
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<Feedback>();
   const [vm, setVm] = useState<VmState>({ phase: 'idle' });
+  const { host, error: hostError } = useHostResources();
   const { connection, error } = useVmView(machine.id, (event) => {
     if (event.type === 'vm-state') setVm(event.state);
     if (event.type === 'error') setFeedback({ error: true, text: event.message });
@@ -83,7 +85,7 @@ export function VmEditor({ machine }: { machine: VmRecord }) {
     setSaving(true);
     setFeedback(undefined);
     try {
-      const next = prepareVmSettings(settings);
+      const next = prepareVmSettings(settings, host);
       await allowLoginServer(next.network);
       await saveVm(draft.original, name, next);
       setDraft(undefined);
@@ -155,6 +157,7 @@ export function VmEditor({ machine }: { machine: VmRecord }) {
             <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{selected.description}</p>
           </div>
           <SettingsAlert message={settingsError} className="mb-4" />
+          {section === 'compute' && <SettingsAlert message={hostError} className="mb-4" />}
           <SettingsAlert message={vm.diskNotice || vm.identityNotice} variant="warning" className="mb-4" />
           <SettingsAlert message={rebootWarning} variant="warning" className="mb-4" />
           <fieldset disabled={saving} className="grid min-w-0 content-start gap-4 pb-6 disabled:opacity-70" aria-labelledby="selected-section">
@@ -163,7 +166,7 @@ export function VmEditor({ machine }: { machine: VmRecord }) {
                 <Input required maxLength={vmNameLength} value={name} disabled={machine.deleting} onChange={(event) => updateDraft({ name: event.target.value })} />
               </SettingRow>
             </SettingsGroup> : <VmSettingsFields section={section} settings={settings} onChange={(next) => updateDraft({ settings: next })}
-              exitNodes={vm.tailscale?.exitNodes} />}
+              host={host} exitNodes={vm.tailscale?.exitNodes} />}
             {!machine.deleting && <LiveControls section={section} settings={settings} vmId={machine.id} vmName={machine.name} boot={boot} connection={connection} vm={vm} report={setFeedback} />}
             {section === 'general' && <VmRemoval connection={connection} machine={machine} phase={vm.phase}
               disabled={busy || saving} feedback={feedback} report={setFeedback} />}

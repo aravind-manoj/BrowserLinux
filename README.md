@@ -41,7 +41,7 @@ guest shell and **Display** for its screen. In **Configure → General**,
 **Delete VM** opens a confirmation with the option to back up the data disk first.
 
 **Extension Settings** manages shared kernels and images, the theme, terminal appearance, shortcuts,
-console startup, and total resource budget. Two active VMs are allowed by
+console startup, and total resource budget. Four active VMs are allowed by
 default. The total vCPU and RAM limits apply to new starts and resumes.
 Change an individual machine’s allocation with **Configure**. Open **About**
 in Extension settings for the installed version, source, and bundled software.
@@ -52,8 +52,9 @@ Select a machine and click **Configure**. Save changes and use **Reboot VM**
 to apply its hardware and network settings.
 
 - **Compute** controls vCPU count, RAM, allocation fallback, JIT, boot
-  verbosity, and kernel arguments. New VMs start with 2 vCPUs and 2 GiB
-  of RAM.
+  verbosity, and kernel arguments. Chrome reports the host’s logical
+  processors and physical RAM. Allocations use those capacities within the
+  kernel and browser limits. New VMs start with 1 vCPU and 512 MiB of RAM.
 - **General** includes the VM name, guest system details, kernel diagnostics,
   and the option to delete the VM with its disk and saved session.
 - **Boot** selects the kernel version, Linux image, and startup mode. Changes

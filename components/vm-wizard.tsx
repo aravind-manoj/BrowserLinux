@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { ArrowLeft, ArrowRight, Check, Play, SlidersHorizontal, X } from 'lucide-react';
 import { Dialog } from 'radix-ui';
+import { useHostResources } from '@/lib/use-host-resources';
 import { createVm, vmName, vmNameLength, type VmRecord } from '@/lib/vm-catalog';
 import { startConsoleHash, vmPageUrl } from '@/lib/vm-route';
 import { allowLoginServer, createVmSettings, formatRam, loadBootFiles, prepareVmSettings, vmImageLabel, VmSettingsError, type VmSettings } from '@/lib/vm-settings';
@@ -25,8 +26,8 @@ function machineSpecs(settings: VmSettings) {
   return [
     ['Kernel', settings.boot.kernel || 'Choose a kernel'],
     ['Image', vmImageLabel(settings.boot) + (settings.boot.mode === 'safe' ? ' · Safe mode' : '')],
-    ['Processor', settings.cpu.cores + (settings.cpu.cores === 1 ? ' vCPU' : ' vCPUs')],
-    ['Memory', formatRam(settings.memory.mib)],
+    ['Processor', Number.isFinite(settings.cpu.cores) ? settings.cpu.cores + (settings.cpu.cores === 1 ? ' vCPU' : ' vCPUs') : '—'],
+    ['Memory', Number.isFinite(settings.memory.mib) ? formatRam(settings.memory.mib) : '—'],
     ['Data disk', settings.storage.enabled ? settings.storage.gib + ' GiB' : 'Off'],
     ['Network', { offline: 'Offline', tailscale: 'Tailscale', wisp: 'Custom Wisp' }[settings.network.mode]],
   ] as const;
@@ -71,6 +72,7 @@ export function VmWizard({ initialName }: { initialName: string }) {
   const [saving, setSaving] = useState(false);
   const [created, setCreated] = useState<VmRecord>();
   const [error, setError] = useState('');
+  const { host, error: hostError } = useHostResources();
   const selected = steps[step]!;
   const last = step === steps.length - 1;
 
@@ -82,12 +84,12 @@ export function VmWizard({ initialName }: { initialName: string }) {
 
   async function next(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (saving || created) return;
+    if (saving || created || !host) return;
     setSaving(true);
     setError('');
     try {
       if (step === 0) vmName(name);
-      const prepared = prepareVmSettings(settings);
+      const prepared = prepareVmSettings(settings, host);
       if (last) await allowLoginServer(prepared.network);
       if (selected.sections.some((section) => section === 'boot')) await loadBootFiles(prepared.boot);
       if (!last) {
@@ -143,7 +145,7 @@ export function VmWizard({ initialName }: { initialName: string }) {
           <div className="mx-auto max-w-3xl">
             <h2 className="text-3xl font-semibold tracking-tight sm:text-4xl">{selected.label}</h2>
             <p className="mt-2 mb-6 text-sm text-muted-foreground">{selected.description}</p>
-            <SettingsAlert message={error} className="mb-4" />
+            <SettingsAlert message={error || hostError} className="mb-4" />
             <fieldset disabled={saving} className="grid min-w-0 gap-4">
               {step === 0 && <SettingsGroup title="Virtual machine">
                 <SettingRow label="VM name">
@@ -159,7 +161,8 @@ export function VmWizard({ initialName }: { initialName: string }) {
                     <div className="flex justify-between gap-4"><dt className="text-muted-foreground">Microphone / Camera</dt><dd className="font-mono">{settings.sound.microphone ? 'On' : 'Off'} / {settings.sound.camera ? 'On' : 'Off'}</dd></div>
                   </dl>
                 </Card>
-              ) : selected.sections.map((section) => <VmSettingsFields key={section} section={section} settings={settings} onChange={(value) => { setSettings(value); setError(''); }} />)}
+              ) : selected.sections.map((section) => <VmSettingsFields key={section} section={section} settings={settings} host={host}
+                onChange={(value) => { setSettings(value); setError(''); }} />)}
             </fieldset>
           </div>
         </div>
@@ -168,7 +171,7 @@ export function VmWizard({ initialName }: { initialName: string }) {
             {created ? <VmCreatedDialog machine={created} /> : (
               <>
                 <Button type="button" variant="outline" disabled={step === 0 || saving} onClick={() => navigate(step - 1)}><ArrowLeft aria-hidden="true" />Back</Button>
-                <Button type="submit" disabled={saving}>
+                <Button type="submit" disabled={saving || !host}>
                   {last ? (saving ? 'Saving…' : 'Create VM') : 'Continue'}
                   {!last && <ArrowRight aria-hidden="true" />}
                 </Button>

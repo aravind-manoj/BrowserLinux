@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "A local Linux virtual machine manager for Chrome.",
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "dev": "wxt",

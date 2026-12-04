@@ -108,3 +108,14 @@ even after the side panel, console, and display close. **Poweroff** flushes the
 VM’s disk and shuts down the guest. Use **Suspend** to save its memory and
 running processes. Saved disks and completed snapshots stay in the Chrome
 profile after Chrome exits.
+
+## Contributing
+
+Read the [contributing guide](CONTRIBUTING.md) to get started and the
+[code of conduct](CODE_OF_CONDUCT.md) for project discussion guidelines.
+For potential vulnerabilities, follow the [security policy](SECURITY.md).
+
+## License
+
+BrowserLinux's original code is [MIT licensed](LICENSE). For bundled software
+and source information, see the [third-party notices](THIRD-PARTY-NOTICES.md).

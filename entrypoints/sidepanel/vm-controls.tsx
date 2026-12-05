@@ -7,10 +7,10 @@ import type { VmRecord } from '@/lib/vm-catalog';
 import type { VmConnection } from '@/lib/vm-client';
 import { errorMessage, type VmControlAction, type VmState } from '@/lib/vm-protocol';
 import { vmPageUrl, type VmPage } from '@/lib/vm-route';
-import { tailnetEnabled, tailnetLoginUrl } from '@/lib/vm-settings';
+import { networkModeLabels, tailnetEnabled, tailnetLoginUrl } from '@/lib/vm-settings';
 
 function networkStatus({ network, tailscale }: VmState) {
-  if (!network || !tailnetEnabled(network)) return network?.mode === 'wisp' ? 'Wisp' : 'Offline';
+  if (!network || !tailnetEnabled(network)) return network?.mode === 'wisp' ? 'Wisp' : networkModeLabels[network?.mode ?? 'offline'];
   if (tailscale?.state === 'needs-login') return 'Sign-in required';
   if (tailscale?.state === 'needs-machine-auth') return `Approve ${network.hostname} in Tailscale Machines.`;
   if (tailscale?.exitNode?.usable) return `Exit node · ${tailscale.exitNode.peer?.name ?? network.exitNode}`;
@@ -32,7 +32,7 @@ export function VmControls({ machine, state, connection, onInteract }: {
   const blocked = !connection || busy;
   const loginUrl = tailnetLoginUrl(state.tailscale?.authURL, state.network?.controlUrl);
   const showRunning = running && !machine.deleting;
-  const showNetwork = !machine.deleting && state.network && state.network.mode !== 'offline' && (running || phase === 'starting');
+  const showNetwork = !machine.deleting && state.network && (running || phase === 'starting');
   const error = message || state.error || (showNetwork ? state.tailscale?.error : undefined);
   const notice = error || state.diskNotice || state.identityNotice;
 

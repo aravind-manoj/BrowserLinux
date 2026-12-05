@@ -4,7 +4,7 @@ import { Dialog } from 'radix-ui';
 import { useHostResources } from '@/lib/use-host-resources';
 import { createVm, vmName, vmNameLength, type VmRecord } from '@/lib/vm-catalog';
 import { startConsoleHash, vmPageUrl } from '@/lib/vm-route';
-import { allowLoginServer, createVmSettings, formatRam, loadBootFiles, prepareVmSettings, vmImageLabel, VmSettingsError, type VmSettings } from '@/lib/vm-settings';
+import { allowLoginServer, createVmSettings, formatRam, loadBootFiles, networkModeLabels, prepareVmSettings, vmImageLabel, VmSettingsError, type VmSettings } from '@/lib/vm-settings';
 import { BrandLogo } from './brand-logo';
 import { Button } from './ui/button';
 import { Card } from './ui/card';
@@ -29,7 +29,7 @@ function machineSpecs(settings: VmSettings) {
     ['Processor', Number.isFinite(settings.cpu.cores) ? settings.cpu.cores + (settings.cpu.cores === 1 ? ' vCPU' : ' vCPUs') : '—'],
     ['Memory', Number.isFinite(settings.memory.mib) ? formatRam(settings.memory.mib) : '—'],
     ['Data disk', settings.storage.enabled ? settings.storage.gib + ' GiB' : 'Off'],
-    ['Network', { offline: 'Offline', tailscale: 'Tailscale', wisp: 'Custom Wisp' }[settings.network.mode]],
+    ['Network', networkModeLabels[settings.network.mode]],
   ] as const;
 }
 

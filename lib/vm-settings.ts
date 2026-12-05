@@ -5,8 +5,16 @@ import { formatDistroName } from './unkernel-release';
 
 export const bootModeLabels = { normal: 'Normal', safe: 'Safe mode', recovery: 'Unkernel recovery shell' } as const;
 
+export const networkModeLabels = {
+  offline: 'Offline',
+  tailscale: 'Tailscale',
+  freewisp: 'FreeWisp',
+  wisp: 'Custom Wisp Server',
+} as const;
+export const freeWispServer = 'wss://wisp.freewisp.org/';
+
 export interface NetworkSettings {
-  mode: 'offline' | 'tailscale' | 'wisp';
+  mode: keyof typeof networkModeLabels;
   wispServers: string;
   tailscaleWithWisp: boolean;
   exitNode: string;

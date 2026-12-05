@@ -4,6 +4,15 @@ BrowserLinux manages ARM64 Linux virtual machines inside Chrome. Each machine
 has its own unkernel worker, settings, and persistent disk. VMs share kernels
 and Linux images downloaded into the Chrome profile.
 
+## Powered by unkernel
+
+Unkernel is the runtime behind BrowserLinux, developed by Pooya Parsa and
+the unkernel contributors. It compiles the Linux kernel to WebAssembly and
+provides the JavaScript SDK for booting guests, accessing their consoles,
+and connecting virtual devices. The kernels and Linux images available in
+Extension Settings come from unkernel's GitHub releases.
+[unkernel on GitHub](https://github.com/pithings/unkernel) · [unkernel.dev](https://unkernel.dev/)
+
 ## Build and load
 
 Use Bun and Chrome 137 or later.

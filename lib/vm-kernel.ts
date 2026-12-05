@@ -1,7 +1,7 @@
 import type { CreateKernelOptions, KernelSnapshot, NetSpec, TailscaleControlState, TailscaleEvent, WorkerOption } from 'unkernel/web';
 import type { HostResources } from './host-resources';
 import { loadUnkernel } from './unkernel';
-import { gibibyte, loadBootFiles, splitList, tailnetEnabled, validateGuestResources, type VmSettings } from './vm-settings';
+import { freeWispServer, gibibyte, loadBootFiles, splitList, tailnetEnabled, validateGuestResources, type VmSettings } from './vm-settings';
 
 export interface VmAllocation {
   cpus: number;
@@ -24,9 +24,12 @@ interface StartVmKernelOptions {
 
 function makeNetwork(settings: VmSettings['network'], identity?: TailscaleControlState): NetSpec | undefined {
   if (settings.mode === 'offline') return;
+  let servers: string[] = [];
+  if (settings.mode === 'freewisp') servers = [freeWispServer];
+  else if (settings.mode === 'wisp') servers = splitList(settings.wispServers);
   return {
     kind: 'net',
-    backend: { kind: 'wisp', servers: settings.mode === 'wisp' ? splitList(settings.wispServers) : [] },
+    backend: { kind: 'wisp', servers },
     tailscale: tailnetEnabled(settings) ? {
       hostname: settings.hostname,
       exitNode: settings.exitNode || undefined,

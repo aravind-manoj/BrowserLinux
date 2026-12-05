@@ -1,5 +1,6 @@
 import { ArrowUpRight } from 'lucide-react';
 import type { BootSettings } from '@/lib/boot-library';
+import { formatDistroName } from '@/lib/unkernel-release';
 import { useBootLibrary } from '@/lib/use-boot-library';
 import { imageSettingsPath, kernelSettingsPath } from '@/lib/vm-route';
 import { bootModeLabels } from '@/lib/vm-settings';
@@ -37,8 +38,8 @@ export function VmBootFields({ boot, onChange }: { boot: BootSettings; onChange(
           <NativeSelect value={recovery ? '' : boot.image} disabled={recovery || !kernel}
             onChange={(event) => onChange({ ...boot, image: event.target.value })}>
             <NativeSelectOption value="" disabled>{recovery ? 'Unkernel recovery shell' : kernel ? 'Select an image' : 'Select a kernel first'}</NativeSelectOption>
-            {kernel?.images.map(({ id, name, downloaded }) => (
-              <NativeSelectOption key={id} value={id}>{name}{downloaded ? '' : ' · Download required'}</NativeSelectOption>
+            {kernel?.images.map(({ id, downloaded }) => (
+              <NativeSelectOption key={id} value={id}>{formatDistroName(id)}{downloaded ? '' : ' · Download required'}</NativeSelectOption>
             ))}
           </NativeSelect>
         </SettingRow>

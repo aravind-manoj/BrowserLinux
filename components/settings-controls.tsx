@@ -44,18 +44,22 @@ export function SettingsGroup({ title, children, heading: Heading = 'h3' }: {
   );
 }
 
-export function SettingRow({ label, hint, children }: {
-  label: string;
+export function SettingRow({ label, hint, variant = 'field', children }: {
+  label: ReactNode;
   hint?: string;
+  variant?: 'field' | 'action';
   children: ReactElement<{ id?: string; 'aria-describedby'?: string }>;
 }) {
   const id = useId();
   const inputId = children.props.id ?? id;
   const hintId = hint ? id + '-hint' : undefined;
+  const layout = variant === 'action'
+    ? 'flex items-center justify-between'
+    : 'grid sm:grid-cols-[minmax(0,1fr)_minmax(10rem,36%)] sm:items-center sm:gap-7';
   return (
-    <div className="grid gap-3 px-4 py-3.5 sm:grid-cols-[minmax(0,1fr)_minmax(10rem,36%)] sm:items-center sm:gap-7 sm:px-5">
+    <div className={`gap-3 px-4 py-3.5 sm:px-5 ${layout}`}>
       <div className="min-w-0">
-        <Label htmlFor={inputId}>{label}</Label>
+        {variant === 'action' ? <p className="wrap-anywhere text-sm">{label}</p> : <Label htmlFor={inputId}>{label}</Label>}
         {hint && <p id={hintId} className="mt-1 max-w-lg text-xs leading-relaxed text-muted-foreground">{hint}</p>}
       </div>
       {cloneElement(children, { id: inputId, 'aria-describedby': hintId })}

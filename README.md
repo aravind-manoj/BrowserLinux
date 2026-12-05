@@ -65,8 +65,9 @@ to apply its hardware and network settings.
   selected capacity. Check Chrome’s storage quota, sync files, and export
   compressed sparse backups from Storage. Import and reset work while the VM
   is stopped.
-- **Network** provides offline mode, Tailscale, and optional user-supplied
-  Wisp servers. Open a local guest HTTP preview from the same menu. The
+- **Network** offers offline mode, Tailscale, FreeWisp, and custom Wisp
+  servers. Select **FreeWisp** to use the public relay at `wss://wisp.freewisp.org/`.
+  Open a local guest HTTP preview from the same menu. The
   preview displays static pages, links, and assets in a sandboxed frame.
 - **Display and Sound & capture** control the framebuffer, resolution,
   virtio GPU, OpenGL, Vulkan, VA-API, audio playback, microphone, and

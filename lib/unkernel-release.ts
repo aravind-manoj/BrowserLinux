@@ -23,7 +23,6 @@ export interface KernelRelease {
 
 export interface DistroImage extends ReleaseAsset {
   id: string;
-  name: string;
 }
 
 interface GitHubRelease {
@@ -63,23 +62,22 @@ export async function fetchKernelReleases(signal: AbortSignal) {
   });
 }
 
-export function distroName(id: string) {
-  return id === 'alpine' ? 'Alpine Linux' : id.charAt(0).toUpperCase() + id.slice(1);
+export function formatDistroName(id: string) {
+  return id.charAt(0).toUpperCase() + id.slice(1);
 }
 
 export function readDistroIndex(text: string) {
   const index = JSON.parse(text) as DistroIndex;
   if (index?.abi !== kernelAbi) throw new Error('This unkernel release uses a kernel ABI that this build cannot boot.');
   if (!Array.isArray(index.distros)) throw new Error('The release has an invalid distros.json.');
-  const names = new Set<string>();
+  const ids = new Set<string>();
   return index.distros.map((entry): DistroImage => {
     const { name: id, file, size, sha256, image } = entry;
-    if (!/^[a-z0-9]+$/.test(id) || names.has(id) || file !== `${id}.erofs`
+    if (typeof id !== 'string' || !/^[a-z0-9]+$/.test(id) || ids.has(id) || file !== `${id}.erofs`
       || !Number.isSafeInteger(size) || size <= 0 || !sha256Pattern.test(sha256) || typeof image !== 'string') {
       throw new Error('The release has an invalid image in distros.json.');
     }
-    names.add(id);
-    const version = image.startsWith(id + '-') ? image.slice(id.length + 1).replace(/-[a-f0-9]{16}$/, '') : '';
-    return { id, name: [distroName(id), version].filter(Boolean).join(' '), file, size, sha256 };
+    ids.add(id);
+    return { id, file, size, sha256 };
   });
 }

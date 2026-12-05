@@ -2,6 +2,7 @@ import { SettingRow, SettingsAlert, SettingsGroup } from '@/components/settings-
 import { Button } from '@/components/ui/button';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { bootAssetLock, downloadBootImage } from '@/lib/boot-library';
+import { formatDistroName } from '@/lib/unkernel-release';
 import { useBootLibrary } from '@/lib/use-boot-library';
 import { DeleteDownload, DownloadAction } from './asset-actions';
 
@@ -25,8 +26,9 @@ export function ImageSettings({ selectedKernel, onKernelChange, onKernels, repor
         </SettingRow>
       </SettingsGroup>
       <SettingsGroup title="Available images">
-        {kernel.images.map(({ id, name, size, downloaded }) => {
+        {kernel.images.map(({ id, size, downloaded }) => {
           const asset = { kernel: kernel.tag, image: id };
+          const name = formatDistroName(id);
           return <div key={`${kernel.tag}:${id}`} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-5">
             <div>
               <h4 className="text-sm font-medium">{name}</h4>

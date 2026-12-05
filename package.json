@@ -1,8 +1,8 @@
 {
   "name": "browserlinux",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
-  "description": "A local Linux virtual machine manager for Chrome.",
+  "description": "Run and manage local Linux VMs in Chrome with a terminal, graphical display, persistent disks, and configurable networking.",
   "license": "MIT",
   "type": "module",
   "scripts": {

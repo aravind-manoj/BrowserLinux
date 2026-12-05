@@ -1,7 +1,7 @@
-import { Bluetooth, Cable, Cpu, MonitorCog, HardDrive, Monitor, Moon, Network, Settings2, Usb, Volume2, type LucideIcon } from 'lucide-react';
+import { ArrowUpRight, Bluetooth, Cable, Cpu, MonitorCog, HardDrive, Monitor, Moon, Network, Settings2, Usb, Volume2, type LucideIcon } from 'lucide-react';
 import type { TailscaleStatus } from 'unkernel/web';
 import { guestResourceLimits, minimumGuestMemoryMiB, type HostResources } from '@/lib/host-resources';
-import { displayResolutions, formatRam, minimumDiskGiB, tailnetEnabled, type VmSettings } from '@/lib/vm-settings';
+import { displayResolutions, formatRam, freeWispServer, minimumDiskGiB, networkModeLabels, tailnetEnabled, type VmSettings } from '@/lib/vm-settings';
 import { CountSelect, SettingRow, SettingsGroup, Toggle } from './settings-controls';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
@@ -117,11 +117,16 @@ export function VmSettingsFields({ section, settings, onChange, host, exitNodes 
           <SettingsGroup title="Internet access">
             <SettingRow label="Connection" hint="Choose how the guest reaches the network.">
               <NativeSelect value={network.mode} onChange={(event) => update('network', { mode: event.target.value as VmSettings['network']['mode'] })}>
-                <NativeSelectOption value="offline">Offline</NativeSelectOption>
-                <NativeSelectOption value="tailscale">Tailscale</NativeSelectOption>
-                <NativeSelectOption value="wisp">Custom Wisp servers</NativeSelectOption>
+                {Object.entries(networkModeLabels).map(([mode, label]) => <NativeSelectOption key={mode} value={mode}>{label}</NativeSelectOption>)}
               </NativeSelect>
             </SettingRow>
+            {network.mode === 'freewisp' && (
+              <SettingRow variant="action" label="Public Wisp relay" hint={`Guest internet traffic goes through ${freeWispServer}`}>
+                <Button asChild size="sm" variant="outline">
+                  <a href="https://freewisp.org/" target="_blank" rel="noreferrer">Visit FreeWisp<ArrowUpRight aria-hidden="true" /></a>
+                </Button>
+              </SettingRow>
+            )}
             {network.mode === 'wisp' && (
               <>
                 {text('Wisp servers', network.wispServers, (wispServers) => update('network', { wispServers }), { placeholder: 'wss://wisp.example.com/', hint: 'Separate server URLs with commas.', code: true })}
@@ -131,7 +136,7 @@ export function VmSettingsFields({ section, settings, onChange, host, exitNodes 
           </SettingsGroup>
           {tailnetEnabled(network) && (
             <SettingsGroup title="Tailscale">
-              <SettingRow label="Exit node" hint="Use a device name, MagicDNS name, or Tailscale IPv4 address. Leave blank for tailnet access.">
+              <SettingRow label="Exit node" hint="Use a MagicDNS or Tailscale IPv4 address. Leave blank for tailnet access.">
                 <Input
                   className="font-mono" list="available-exit-nodes" value={network.exitNode} placeholder="my-device or 100.64.0.10"
                   onChange={(event) => update('network', { exitNode: event.target.value })}

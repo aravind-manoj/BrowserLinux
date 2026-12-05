@@ -10,7 +10,6 @@ export default defineConfig({
   manifestVersion: 3,
   manifest: {
     name: 'BrowserLinux',
-    description: 'A local Linux virtual machine manager for Chrome.',
     minimum_chrome_version: '137',
     icons: extensionIcons('dark'),
     action: { default_title: 'BrowserLinux', default_icon: extensionIcons('dark') },

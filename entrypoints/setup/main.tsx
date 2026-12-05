@@ -77,7 +77,7 @@ function HowItWorks() {
               <h3 className="text-sm font-semibold">Optional network access</h3>
               <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
                 New VMs start offline. To get online, open <strong className="font-medium text-foreground">Configure → Network</strong> and select
-                Tailscale with an approved exit node or enter a Wisp server. Sign in to Tailscale from the manager after starting the VM.
+                FreeWisp, configure Tailscale with an approved exit node, or enter a custom Wisp server. Sign in to Tailscale from the manager after starting the VM.
               </p>
             </div>
           </div>

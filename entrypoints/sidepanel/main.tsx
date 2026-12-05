@@ -11,7 +11,7 @@ import { FlickeringGrid } from '@/components/ui/flickering-grid';
 import { Input } from '@/components/ui/input';
 import { VmStatus } from '@/components/vm-status';
 import { browserLinuxRepository } from '@/lib/browserlinux';
-import { useExtensionTheme, useGlobalPreferences, useVmCatalog, useVmShortcuts } from '@/lib/use-settings';
+import { useExtensionTheme, useGlobalPreferences, useVmCatalog } from '@/lib/use-settings';
 import { errorMessage, type VmState } from '@/lib/vm-protocol';
 import { formatRam, vmImageLabel } from '@/lib/vm-settings';
 import { useVmView } from '@/lib/use-vm-view';
@@ -23,7 +23,6 @@ const version = `v${browser.runtime.getManifest().version}`;
 const releaseUrl = `${browserLinuxRepository}/releases/tag/${version}`;
 
 function SidePanel() {
-  const [activeId, setActiveId] = useState<string>();
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState<Record<string, VmState>>({});
   const [message, setMessage] = useState('');
@@ -45,10 +44,8 @@ function SidePanel() {
     if (phase === 'running') running++;
     if (phase === 'suspended') suspended++;
   }
-  const activeMachine = machines.find(({ id, deleting }) => id === activeId && !deleting);
   const notice = error || hostError || message;
   useExtensionTheme(preferences.appearance.theme);
-  useVmShortcuts(preferences.keyboard.shortcuts, activeMachine?.id);
 
   function report(failure: unknown) { setMessage(errorMessage(failure)); }
 
@@ -134,7 +131,7 @@ function SidePanel() {
                         </div>
                         {/* Keep pending actions and their messages when the card is collapsed. */}
                         <Collapsible.Content forceMount className="data-[state=closed]:hidden">
-                          <VmControls machine={machine} state={state} connection={connection} onInteract={() => setActiveId(machine.id)} />
+                          <VmControls machine={machine} state={state} connection={connection} />
                         </Collapsible.Content>
                       </Card>
                     </Collapsible.Root>

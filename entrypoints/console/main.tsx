@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { PageNotice } from '@/components/page-notice';
 import { openTerminalView } from './terminal-view';
 import { useVmView } from '@/lib/use-vm-view';
-import { useExtensionTheme, useGlobalPreferences, useVmCatalog, useVmShortcuts } from '@/lib/use-settings';
+import { useExtensionTheme, useGlobalPreferences, useVmCatalog } from '@/lib/use-settings';
 import { startConsoleHash, vmPageId } from '@/lib/vm-route';
 import { errorMessage, type VmState } from '@/lib/vm-protocol';
 import '@/styles/global.css';
@@ -27,7 +27,6 @@ function Console({ vmId }: { vmId: string }) {
   const { theme, fontSize } = preferences.terminal;
   const scheme = theme === 'auto' ? extensionScheme : theme;
   const getAppearance = useEffectEvent(() => ({ scheme, fontSize }));
-  useVmShortcuts(preferences.keyboard.shortcuts, vmId);
   useEffect(() => { terminal.current?.configure({ scheme, fontSize }); }, [scheme, fontSize]);
   useEffect(() => { document.title = `Console · ${name ?? 'BrowserLinux'}`; }, [name]);
 

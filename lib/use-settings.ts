@@ -4,9 +4,6 @@ import { defaultGlobalSettings, globalSettingsKey, loadGlobalSettings, type Glob
 import { extensionIcons, type ColorScheme } from './extension-icons';
 import { loadVmCatalog, vmCatalogKey } from './vm-catalog';
 import { errorMessage } from './vm-protocol';
-import { vmPageUrl, type VmPage } from './vm-route';
-
-const vmShortcuts: Partial<Record<string, VmPage>> = { KeyC: '/console.html', KeyD: '/display.html' };
 
 function useStoredSettings<T>(key: string, load: () => Promise<T>) {
   const [value, setValue] = useState<T>();
@@ -64,23 +61,4 @@ export function useExtensionTheme(theme: GlobalSettings['appearance']['theme']) 
   }, [scheme, theme]);
 
   return scheme;
-}
-
-export function useVmShortcuts(enabled: boolean, vmId?: string) {
-  useEffect(() => {
-    if (!enabled) return;
-    function shortcut(event: KeyboardEvent) {
-      if (!event.ctrlKey || !event.altKey || event.metaKey || event.shiftKey || event.repeat || event.getModifierState('AltGraph')) return;
-      const page = vmShortcuts[event.code];
-      if (event.code === 'KeyS') {
-        event.preventDefault();
-        void browser.runtime.openOptionsPage();
-      } else if (page && vmId) {
-        event.preventDefault();
-        void browser.tabs.create({ url: vmPageUrl(page, vmId) });
-      }
-    }
-    window.addEventListener('keydown', shortcut, true);
-    return () => window.removeEventListener('keydown', shortcut, true);
-  }, [enabled, vmId]);
 }

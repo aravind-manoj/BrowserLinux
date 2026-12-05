@@ -43,15 +43,16 @@ One hidden extension page in `entrypoints/vm-host` supervises the workers.
 
 ## Manage virtual machines
 
+Open the side panel from the BrowserLinux toolbar button or press **Ctrl+B**.
 The side panel lists every machine with its CPU, RAM, and power state.
 Each machine displays its image and has controls for starting, powering off,
 suspending, resuming, rebooting, and configuring it. Use **Console** for the
 guest shell and **Display** for its screen. In **Configure → General**,
 **Delete VM** opens a confirmation with the option to back up the data disk first.
 
-**Extension Settings** manages shared kernels and images, the theme, terminal appearance, shortcuts,
-console startup, and total resource budget. Four active VMs are allowed by
-default. The total vCPU and RAM limits apply to new starts and resumes.
+**Extension Settings** manages shared kernels and images, the theme, terminal
+appearance, console startup, and total resource budget. Four active VMs are
+allowed by default. The total vCPU and RAM limits apply to new starts and resumes.
 Change an individual machine’s allocation with **Configure**. Open **About**
 in Extension settings for the installed version, source, and bundled software.
 
@@ -128,4 +129,4 @@ For potential vulnerabilities, follow the [security policy](SECURITY.md).
 ## License
 
 BrowserLinux's original code is [MIT licensed](LICENSE). For bundled software
-and source information, see the [third-party notices](THIRD-PARTY-NOTICES.md).
+and source information, see the [third-party notices](THIRD-PARTY.md).

@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Cpu, Disc3, Gauge, Info, Keyboard, Palette, Power } from 'lucide-react';
+import { Cpu, Disc3, Gauge, Info, Palette, Power } from 'lucide-react';
 import { BrandLogo } from '@/components/brand-logo';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -8,7 +8,7 @@ import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { OpenVmManagerButton } from '@/components/open-vm-manager-button';
 import { CountSelect, SettingRow, SettingsAlert, SettingsGroup, SettingsMenuButton, Toggle } from '@/components/settings-controls';
 import { defaultGlobalSettings, loadGlobalSettings, saveGlobalSettings, type GlobalSettings } from '@/lib/global-settings';
-import { useExtensionTheme, useVmShortcuts } from '@/lib/use-settings';
+import { useExtensionTheme } from '@/lib/use-settings';
 import type { Feedback } from '@/lib/use-vm-action';
 import { cn } from '@/lib/utils';
 import { errorMessage } from '@/lib/vm-protocol';
@@ -23,7 +23,6 @@ const categories = [
   { id: 'images', label: 'Images', icon: Disc3, description: 'Download linux images from the matching unkernel release.' },
   { id: 'resources', label: 'Resources', icon: Gauge, description: 'Set the combined resource budget for active virtual machines.' },
   { id: 'startup', label: 'Startup', icon: Power, description: 'Choose what opens when a virtual machine starts.' },
-  { id: 'keyboard', label: 'Keyboard', icon: Keyboard, description: 'Manage shortcuts for BrowserLinux pages.' },
   { id: 'about', label: 'About', icon: Info, description: 'Version, source code, and the software behind BrowserLinux.' },
 ] as const;
 
@@ -42,9 +41,8 @@ function Options() {
   const libraryPage = category === 'kernels' || category === 'images';
   const dirty = !!saved && saved !== settings && JSON.stringify(saved) !== JSON.stringify(settings);
   const success = feedback?.error ? undefined : feedback?.text;
-  const { appearance, terminal, keyboard, startup, resources } = settings;
+  const { appearance, terminal, startup, resources } = settings;
   useExtensionTheme(appearance.theme);
-  useVmShortcuts(saved?.keyboard.shortcuts ?? true);
 
   useEffect(() => {
     void loadGlobalSettings().then((current) => { setSettings(current); setSaved(current); })
@@ -157,16 +155,6 @@ function Options() {
               </SettingsGroup>}
               {category === 'startup' && <SettingsGroup title="VM boot">
                 <Toggle label="Open kernel console on boot" checked={startup.openConsole} onChange={(openConsole) => update('startup', { openConsole })} />
-              </SettingsGroup>}
-              {category === 'keyboard' && <SettingsGroup title="Page shortcuts">
-                <Toggle label="Enable extension shortcuts" hint="VM actions target the selected machine or the machine attached to the current tab." checked={keyboard.shortcuts} onChange={(shortcuts) => update('keyboard', { shortcuts })} />
-                <dl className="grid gap-2 px-4 py-3.5 text-sm sm:px-5">
-                  {Object.entries({ 'Extension Settings': 'S', 'Kernel console': 'C', 'Guest display': 'D' }).map(([label, key]) => (
-                    <div key={key} className="flex items-center justify-between gap-3">
-                      <dt>{label}</dt><dd><kbd className="rounded border border-border bg-background px-2 py-0.5 font-mono text-xs text-muted-foreground">Ctrl + Alt + {key}</kbd></dd>
-                    </div>
-                  ))}
-                </dl>
               </SettingsGroup>}
             </fieldset>
             <div className="sticky bottom-0 mt-auto flex flex-wrap items-center gap-2 border-t border-border bg-background py-3">

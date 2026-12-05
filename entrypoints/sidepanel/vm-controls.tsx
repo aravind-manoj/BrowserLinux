@@ -18,11 +18,10 @@ function networkStatus({ network, tailscale }: VmState) {
   return 'Connecting to Tailscale…';
 }
 
-export function VmControls({ machine, state, connection, onInteract }: {
+export function VmControls({ machine, state, connection }: {
   machine: VmRecord;
   state: VmState;
   connection?: VmConnection;
-  onInteract(): void;
 }) {
   const [message, setMessage] = useState('');
   const { busy, perform } = useVmAction(({ text }) => setMessage(text));
@@ -37,14 +36,12 @@ export function VmControls({ machine, state, connection, onInteract }: {
   const notice = error || state.diskNotice || state.identityNotice;
 
   function open(page: VmPage) {
-    onInteract();
     void browser.tabs.create({ url: vmPageUrl(page, machine.id) }).catch((failure: unknown) => setMessage(errorMessage(failure)));
   }
 
   function control(action: VmControlAction) {
     if (!connection) return;
     void perform(async () => {
-      onInteract();
       setMessage('');
       await connection.request({ type: 'vm-control', vmId: machine.id, action });
     });

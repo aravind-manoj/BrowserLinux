@@ -42,7 +42,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           zip=".output/browserlinux-${GITHUB_REF_NAME#v}-chrome.zip"
-          notices="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/THIRD-PARTY-NOTICES.md"
+          notices="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/THIRD-PARTY.md"
           gh release create "$GITHUB_REF_NAME" "$zip" \
             --repo "$GITHUB_REPOSITORY" \
             --verify-tag \

@@ -1,7 +1,7 @@
 import { createRoot } from 'react-dom/client';
 import { PageNotice } from '@/components/page-notice';
 import { VmWizard } from '@/components/vm-wizard';
-import { useExtensionTheme, useGlobalPreferences, useVmCatalog, useVmShortcuts } from '@/lib/use-settings';
+import { useExtensionTheme, useGlobalPreferences, useVmCatalog } from '@/lib/use-settings';
 import { vmPageId } from '@/lib/vm-route';
 import { VmEditor } from './vm-editor';
 import '@/styles/global.css';
@@ -13,7 +13,6 @@ function Machine() {
   const preferences = useGlobalPreferences();
   const { catalog, error } = useVmCatalog();
   useExtensionTheme(preferences.appearance.theme);
-  useVmShortcuts(preferences.keyboard.shortcuts, vmId);
   if (error || !catalog) return <PageNotice message={error || 'Loading virtual machines…'} error={!!error} />;
   if (!url.searchParams.has('vm')) {
     const names = new Set(catalog.machines.map(({ name }) => name));

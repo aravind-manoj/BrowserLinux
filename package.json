@@ -1,8 +1,8 @@
 {
   "name": "browserlinux",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
-  "description": "Run and manage local Linux VMs in Chrome with a terminal, graphical display, persistent disks, and configurable networking.",
+  "description": "Run and manage Linux VMs in Chrome with a terminal, graphical display, persistent disks and configurable networking.",
   "license": "MIT",
   "type": "module",
   "scripts": {

@@ -13,6 +13,9 @@ export default defineConfig({
     minimum_chrome_version: '137',
     icons: extensionIcons('dark'),
     action: { default_title: 'BrowserLinux', default_icon: extensionIcons('dark') },
+    commands: {
+      _execute_action: { suggested_key: { default: 'Ctrl+B' } },
+    },
     permissions: ['offscreen', 'storage', 'unlimitedStorage', 'system.cpu', 'system.memory'],
     host_permissions: [
       'https://controlplane.tailscale.com/*',
@@ -38,7 +41,7 @@ export default defineConfig({
       config.build.license = { fileName: `licenses/bundle-${group}.md` };
     },
     'build:publicAssets': async (wxt, files) => {
-      for (const file of ['LICENSE', 'THIRD-PARTY-NOTICES.md']) {
+      for (const file of ['LICENSE', 'THIRD-PARTY.md']) {
         files.push({ absoluteSrc: resolve(wxt.config.root, file), relativeDest: file });
       }
       for (const name of ['tailwindcss', 'tw-animate-css']) {

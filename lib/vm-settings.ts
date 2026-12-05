@@ -1,7 +1,7 @@
 import { browser } from 'wxt/browser';
 import { findBootFiles, type BootSettings } from './boot-library';
 import { guestResourceLimits, minimumGuestMemoryMiB, type HostResources } from './host-resources';
-import { distroName } from './unkernel-release';
+import { formatDistroName } from './unkernel-release';
 
 export const bootModeLabels = { normal: 'Normal', safe: 'Safe mode', recovery: 'Unkernel recovery shell' } as const;
 
@@ -88,7 +88,7 @@ export function requiresVmReboot(previous: VmSettings, next: VmSettings) {
 }
 
 export function vmImageLabel(boot: BootSettings) {
-  return boot.mode === 'recovery' ? bootModeLabels.recovery : distroName(boot.image) || 'Choose an image';
+  return boot.mode === 'recovery' ? bootModeLabels.recovery : formatDistroName(boot.image) || 'Choose an image';
 }
 
 export function formatRam(mib: number) {
@@ -111,7 +111,7 @@ export async function loadBootFiles(boot: BootSettings) {
   if (!kernel) throw new VmSettingsError('boot', `Download unkernel ${boot.kernel} in Extension Settings → Kernels.`);
   if (boot.mode !== 'recovery') {
     if (!boot.image) throw new VmSettingsError('boot', 'Choose a Linux image in Boot.');
-    if (!image) throw new VmSettingsError('boot', `Download ${distroName(boot.image)} for this kernel in Extension Settings → Images.`);
+    if (!image) throw new VmSettingsError('boot', `Download ${formatDistroName(boot.image)} for this kernel in Extension Settings → Images.`);
   }
   return { kernel, image };
 }
